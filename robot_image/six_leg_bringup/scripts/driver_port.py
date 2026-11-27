@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """One driver process for one device, kept running, and stoppable for a tool: bringup.launch.py starts
-one per LiDAR (node lidar_port, ydlidar_ros2_driver) and one per camera (node camera_port,
-realsense2_camera), in the device's namespace.
+one per LiDAR (node lidar_port, ydlidar_ros2_driver), one per camera (node camera_port,
+realsense2_camera) and one per ToF (node tof_port, a010_node.py), in the device's namespace.
 
     ros2 run six_leg_bringup driver_port.py --ros-args -r __node:=lidar_port -r __ns:=/lidar_up \
         -p command:="['<driver>', '--ros-args', ...]" -p lock:=/dev/six_leg/lidar_up
 
 command: the driver and its arguments, run as a child process; it restarts 2 s after it exits.
+start_delay: s to wait before starting it the first time. The two D455 share a USB controller (an
+ASMedia one on PN54) that has hung when both drivers started at once; the launch staggers them.
 lock: a serial port to hold an exclusive flock on while the driver runs, taken before it starts.
 YDLidar-SDK opens its port without any lock, so another program could open it too and each would get
 part of the bytes; this is the same lock as hw_transport::SerialPort and pyserial's exclusive=True
@@ -45,6 +47,7 @@ class DriverPort(Node):
         super().__init__('driver_port')
         self.command = [c for c in self.declare_parameter('command', ['']).value if c]
         self.port = self.declare_parameter('lock', '').value
+        start_delay = float(self.declare_parameter('start_delay', 0.0).value)
         if not self.command:
             raise RuntimeError('driver_port: the command parameter is required')
         self.label = self.port or f'{self.get_namespace()} ({os.path.basename(self.command[0])})'
@@ -53,7 +56,7 @@ class DriverPort(Node):
         self.proc = None
         self.wanted = True          # false after release, until take
         self.next_try = 0.0
-        self.next_start = 0.0
+        self.next_start = time.monotonic() + start_delay
         self.state = None
         self.pub = self.create_publisher(String, '~/state', STATE_QOS)
         self.create_service(Trigger, '~/release', self.on_release)

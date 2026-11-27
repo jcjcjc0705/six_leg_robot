@@ -74,3 +74,41 @@ def test_records_round_trip(tmp_path):
     u.save(path, names)
     assert u.load(path) == names
     assert u.load(str(tmp_path / 'none.json')) == {}
+
+
+def fake_multi(root, ttys, port, vid, pid, serial, product):
+    """A USB device with one tty per interface (FT2232: two), each interface numbered."""
+    usb = os.path.join(root, 'devices', 'usb1', port.split('.')[0], port)
+    for n, tty in enumerate(ttys):
+        iface = os.path.join(usb, f'{port}:1.{n}')
+        os.makedirs(os.path.join(iface, tty))
+        with open(os.path.join(iface, 'bInterfaceNumber'), 'w') as f:
+            f.write(f'{n:02d}\n')
+        cls = os.path.join(root, 'class', 'tty', tty)
+        os.makedirs(cls)
+        os.symlink(os.path.join(iface, tty), os.path.join(cls, 'device'))
+    for name, value in (('idVendor', vid), ('idProduct', pid), ('serial', serial), ('product', product)):
+        with open(os.path.join(usb, name), 'w') as f:
+            f.write(value + '\n')
+
+
+def test_a_device_with_two_ports(tmp_path):
+    # two SEN0581 ToFs: FT2232 (two serial ports each, the data on interface 00), serials with a space
+    root = str(tmp_path)
+    fake_multi(root, ['ttyUSB3', 'ttyUSB4'], '5-2.4', '0403', '6010', '202206 4AC812', 'SIPEED Meta Sense Lite')
+    fake_multi(root, ['ttyUSB2', 'ttyUSB5'], '5-2.3', '0403', '6010', '202206 6AE412', 'SIPEED Meta Sense Lite')
+    fake_device(root, 'ttyUSB0', '5-2.1', '10c4', 'ea60', 'IMU', 'CP2102')
+    plugged = u.devices(root)
+    by = {d['tty']: d for d in plugged}
+    assert (by['ttyUSB3']['interface'], by['ttyUSB4']['interface']) == ('00', '01')
+    assert u.choose(by['ttyUSB3'], plugged)[0] == 'serial'          # its own other port is no twin
+    rec = u.record_of(by['ttyUSB3'], 'serial', plugged)
+    assert rec['interface'] == '00'
+    assert u.rule('tof_a', rec) == ('SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6010", '
+                                    'ATTRS{serial}=="202206 4AC812", ENV{ID_USB_INTERFACE_NUM}=="00", '
+                                    'SYMLINK+="six_leg/tof_a"')
+    assert [d['tty'] for d in plugged if u.matches(rec, d)] == ['ttyUSB3']
+    assert 'interface' not in u.record_of(by['ttyUSB0'], 'serial', plugged)   # one port: as before
+    assert u.SERIAL_RE.match('202206 4AC812')
+    for bad in (' x', 'x ', 'a  b', 'a"b', 'a\\b'):
+        assert not u.SERIAL_RE.match(bad)

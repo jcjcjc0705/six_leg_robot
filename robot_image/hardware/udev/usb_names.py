@@ -24,6 +24,8 @@
 - 沒有序號，或跟別的裝置重複：用插的 USB 孔認（udev 的 KERNELS，例如 1-4.4），名稱就跟著那個孔。
 - 便宜的 USB 轉序列晶片常常序號都一樣（IMU 的 CP2102 是 0001），所以同款的裝置要全部插著再取名，
   工具才看得出序號重複。
+- 一個裝置有好幾個序列埠時（例如 ToF 的 FT2232 有兩個，只有第一個有資料），名稱只指向取名時選的
+  那一個：規則多比對它是第幾個 USB 介面（udev 的 ID_USB_INTERFACE_NUM）。
   CP210x（CP2101–CP2104）可以換一個自己的序號：選單 9（cp210x_serial.py），取名時選到序號重複的
   CP210x 也會問要不要先換；換了就能用序號認。
 
@@ -51,7 +53,7 @@ LINK_DIR = 'six_leg'                                  # /dev/six_leg/<name>
 RULES_PATH = '/etc/udev/rules.d/99-six-leg.rules'
 NAME_RE = re.compile(r'^[a-z0-9][a-z0-9_]{0,31}$')
 TTY_RE = re.compile(r'^tty(USB|ACM)\d+$')
-SERIAL_RE = re.compile(r'^[A-Za-z0-9._:+-]{1,126}$')   # safe inside a udev rule's quotes
+SERIAL_RE = re.compile(r'^(?=.{1,126}$)[A-Za-z0-9._:+-]+( [A-Za-z0-9._:+-]+)*$')   # safe inside a udev rule's quotes
 METHODS = ('serial', 'port')
 
 
@@ -69,15 +71,18 @@ def _read(path):
 
 
 def devices(sys_root='/sys'):
-    """The USB serial devices plugged in now: [{tty, vid, pid, serial, port, product}]. `port` is
-    the USB device's kernel name (udev's KERNELS: bus-port.port...)."""
+    """The USB serial devices plugged in now: [{tty, vid, pid, serial, port, interface, product}].
+    `port` is the USB device's kernel name (udev's KERNELS: bus-port.port...); `interface` its USB
+    interface the tty is on ('00', '01', ...: a device can have several serial ports)."""
     out = []
     for path in sorted(glob.glob(os.path.join(sys_root, 'class', 'tty', 'tty*'))):
         tty = os.path.basename(path)
         if not TTY_RE.match(tty):
             continue
         d = os.path.realpath(os.path.join(path, 'device'))
+        interface = None
         while d != os.path.dirname(d) and not os.path.isfile(os.path.join(d, 'idVendor')):
+            interface = interface or _read(os.path.join(d, 'bInterfaceNumber'))
             d = os.path.dirname(d)
         if not os.path.isfile(os.path.join(d, 'idVendor')):
             continue
@@ -87,6 +92,7 @@ def devices(sys_root='/sys'):
             'pid': _read(os.path.join(d, 'idProduct')),
             'serial': _read(os.path.join(d, 'serial')),
             'port': os.path.basename(d),
+            'interface': interface,
             'product': ' '.join(x for x in (_read(os.path.join(d, 'manufacturer')),
                                             _read(os.path.join(d, 'product'))) if x),
         })
@@ -96,6 +102,8 @@ def devices(sys_root='/sys'):
 def matches(record, device):
     if (record['vid'], record['pid']) != (device['vid'], device['pid']):
         return False
+    if record.get('interface') and record['interface'] != device.get('interface'):
+        return False
     if record['by'] == 'serial':
         return record['serial'] == device['serial']
     return record['port'] == device['port']
@@ -104,8 +112,8 @@ def matches(record, device):
 def choose(device, plugged, by=None):
     """How to tell `device` apart: 'serial' if it has a usable serial that no other plugged device
     of its VID:PID shares, else 'port'. -> (method, why)."""
-    twins = [d for d in plugged if d['tty'] != device['tty'] and (d['vid'], d['pid'], d['serial'])
-             == (device['vid'], device['pid'], device['serial'])]
+    twins = [d for d in plugged if d['port'] != device['port'] and (d['vid'], d['pid'], d['serial'])
+             == (device['vid'], device['pid'], device['serial'])]          # the same device's other ports aren't
     usable = bool(device['serial']) and bool(SERIAL_RE.match(device['serial']))
     if by == 'serial':
         if not usable:
@@ -157,6 +165,10 @@ def rule(name, r):
         match.append(f'ATTRS{{serial}}=="{r["serial"]}"')
     else:
         match.insert(0, f'KERNELS=="{r["port"]}"')
+    if r.get('interface'):
+        # Not ATTRS{bInterfaceNumber}: every ATTRS of a rule must match on one device, and the
+        # interface is a level below the one with the serial. usb_id sets this for every tty.
+        match.append(f'ENV{{ID_USB_INTERFACE_NUM}}=="{r["interface"]}"')
     return f'SUBSYSTEM=="tty", {", ".join(match)}, SYMLINK+="{LINK_DIR}/{name}"'
 
 
@@ -165,6 +177,8 @@ def rules_text(names, source):
              f'# Written by {os.path.abspath(__file__)} from {source}; edit that file with the tool, not this.']
     for name, r in sorted(names.items()):
         what = f'serial {r["serial"]}' if r['by'] == 'serial' else f'USB port {r["port"]}'
+        if r.get('interface'):
+            what += f', interface {r["interface"]}'
         lines.append(f'# {name}: {r.get("product") or "?"}, {r["vid"]}:{r["pid"]}, by {what}')
         lines.append(rule(name, r))
     return '\n'.join(lines) + '\n'
@@ -216,6 +230,8 @@ def show(names, plugged):
     for name, (hits, target) in sorted(health(names, plugged).items()):
         r = names[name]
         what = f'序號 {r["serial"]}' if r['by'] == 'serial' else f'USB 孔 {r["port"]}'
+        if r.get('interface'):
+            what += f' 介面 {r["interface"]}'
         if len(hits) == 1 and target == hits[0]:
             state = f'-> {target}'
         elif len(hits) == 1:
@@ -246,11 +262,17 @@ def check_new(names, name, device):
             raise UserError(f'/dev/{device["tty"]} 已經叫 /dev/{LINK_DIR}/{other}')
 
 
-def record_of(device, method):
-    return {'by': method, 'vid': device['vid'], 'pid': device['pid'],
-            'serial': device['serial'] if method == 'serial' else None,
-            'port': device['port'] if method == 'port' else None,
-            'product': device['product'], 'added': datetime.date.today().isoformat()}
+def record_of(device, method, plugged=()):
+    """The record for naming `device` (one of `plugged`); with its USB interface when the device has
+    more than one serial port."""
+    several = sum(1 for d in plugged if d['port'] == device['port']) > 1
+    record = {'by': method, 'vid': device['vid'], 'pid': device['pid'],
+              'serial': device['serial'] if method == 'serial' else None,
+              'port': device['port'] if method == 'port' else None,
+              'product': device['product'], 'added': datetime.date.today().isoformat()}
+    if several and device.get('interface'):
+        record['interface'] = device['interface']
+    return record
 
 
 def commit(path, names, do_install=True):
@@ -267,8 +289,10 @@ def print_scan(names, plugged):
         print('沒有插著的 USB 序列裝置（ttyUSB*、ttyACM*）')
     for i, d in enumerate(plugged, 1):
         named = f'   /dev/{LINK_DIR}/{links[d["tty"]]}' if d['tty'] in links else ''
+        several = sum(1 for x in plugged if x['port'] == d['port']) > 1
+        where = d['port'] + (f' if {d["interface"]}' if several and d.get('interface') else '')
         print(f'  {i}. /dev/{d["tty"]:8s} {d["vid"]}:{d["pid"]}  serial {d["serial"] or "-":16s} '
-              f'port {d["port"]:10s} {d["product"]}{named}')
+              f'port {where:16s} {d["product"]}{named}')
 
 
 def remove_rules():
@@ -416,7 +440,7 @@ def menu_add(path, names, plugged):
         return
     check_new(names, name, d)
     method, why = choose(d, plugged)
-    twins = [x['tty'] for x in plugged if x is not d and x['serial'] and x['serial'] == d['serial']]
+    twins = [x['tty'] for x in plugged if x['port'] != d['port'] and x['serial'] and x['serial'] == d['serial']]
     if method == 'port' and twins and d['vid'] == '10c4' and \
             yes(f'序號 {d["serial"]} 跟 {", ".join(twins)} 重複。要先給它換一個自己的序號嗎？'
                 '（只改序號，要 sudo；換了就能用序號認，插哪個孔都行）'):
@@ -437,7 +461,7 @@ def menu_add(path, names, plugged):
     if not yes(f'會寫入 {RULES_PATH}（要 sudo）。繼續？'):
         return
     new = dict(names)
-    new[name] = record_of(d, method)
+    new[name] = record_of(d, method, plugged)
     commit(path, new)
 
 
@@ -487,7 +511,7 @@ def main(argv=None):
         method, why = choose(d, plugged, args.by)
         print(f'/dev/{LINK_DIR}/{args.name}：/dev/{d["tty"]}（{d["product"]}），用{"序號" if method == "serial" else "USB 孔"}認：{why}'
               + ('' if method == 'serial' else f'；之後要一直插在 USB 孔 {d["port"]}'))
-        commit(path, dict(names, **{args.name: record_of(d, method)}), not args.no_install)
+        commit(path, dict(names, **{args.name: record_of(d, method, plugged)}), not args.no_install)
     elif args.cmd == 'remove':
         if args.name not in names:
             raise UserError(f'{args.name}：這台電腦沒有這個名稱')

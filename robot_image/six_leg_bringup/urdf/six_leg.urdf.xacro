@@ -29,6 +29,11 @@
     camera_<front|back>_xyz, _rpy  where each RealSense D455 sits on base_link: its <name>_link, x out
                of the lenses (the depth camera's origin), which realsense2_camera hangs its optical frames
                on. Placeholders until measured; the back one faces backwards.
+    tof_<up|down>_<left|right>_xyz, _rpy  where each SEN0581 ToF sits: its <name> link, x along the lens;
+               <name>_optical_frame (z forward) is what its depth image and points are in. The down pair
+               looks at the floor while the robot is upright, the up pair once it has flipped. Placeholders
+               until measured: on each side, 45 deg towards the floor (the up pair, turned over, away
+               from it).
 -->
 <robot name="six_leg" xmlns:xacro="http://www.ros.org/wiki/xacro">
   <xacro:arg name="hardware" default="real"/>
@@ -54,6 +59,14 @@
   <xacro:arg name="camera_front_rpy" default="0 0 0"/>
   <xacro:arg name="camera_back_xyz" default="-0.30 0 0"/>
   <xacro:arg name="camera_back_rpy" default="0 0 3.14159265"/>
+  <xacro:arg name="tof_down_left_xyz" default="0 0.15 -0.05"/>
+  <xacro:arg name="tof_down_left_rpy" default="0 0.7854 1.5708"/>
+  <xacro:arg name="tof_down_right_xyz" default="0 -0.15 -0.05"/>
+  <xacro:arg name="tof_down_right_rpy" default="0 0.7854 -1.5708"/>
+  <xacro:arg name="tof_up_left_xyz" default="0 0.15 0.05"/>
+  <xacro:arg name="tof_up_left_rpy" default="3.14159265 -0.7854 1.5708"/>
+  <xacro:arg name="tof_up_right_xyz" default="0 -0.15 0.05"/>
+  <xacro:arg name="tof_up_right_rpy" default="3.14159265 -0.7854 -1.5708"/>
 
   <xacro:property name="hardware" value="$(arg hardware)"/>
   <xacro:property name="all" value="${'$(arg joints)' == 'all'}"/>
@@ -194,4 +207,18 @@
   <xacro:sensor_frame name="lidar_down" xyz="$(arg lidar_down_xyz)" rpy="$(arg lidar_down_rpy)"/>
   <xacro:sensor_frame name="camera_front_link" xyz="$(arg camera_front_xyz)" rpy="$(arg camera_front_rpy)"/>
   <xacro:sensor_frame name="camera_back_link" xyz="$(arg camera_back_xyz)" rpy="$(arg camera_back_rpy)"/>
+  <!-- The four SEN0581 ToFs (hardware/sensors/sen0581_tof): <name> (x along the lens) and its optical frame. -->
+  <xacro:macro name="tof_frame" params="name xyz rpy">
+    <xacro:sensor_frame name="${name}" xyz="${xyz}" rpy="${rpy}"/>
+    <link name="${name}_optical_frame"/>
+    <joint name="${name}_optical" type="fixed">
+      <parent link="${name}"/>
+      <child link="${name}_optical_frame"/>
+      <origin xyz="0 0 0" rpy="-1.57079633 0 -1.57079633"/>
+    </joint>
+  </xacro:macro>
+  <xacro:tof_frame name="tof_down_left" xyz="$(arg tof_down_left_xyz)" rpy="$(arg tof_down_left_rpy)"/>
+  <xacro:tof_frame name="tof_down_right" xyz="$(arg tof_down_right_xyz)" rpy="$(arg tof_down_right_rpy)"/>
+  <xacro:tof_frame name="tof_up_left" xyz="$(arg tof_up_left_xyz)" rpy="$(arg tof_up_left_rpy)"/>
+  <xacro:tof_frame name="tof_up_right" xyz="$(arg tof_up_right_xyz)" rpy="$(arg tof_up_right_rpy)"/>
 </robot>

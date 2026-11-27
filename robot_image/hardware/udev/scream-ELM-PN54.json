@@ -37,6 +37,26 @@
       "port": null,
       "product": "Silicon Labs CP2102 USB to UART Bridge Controller",
       "added": "2026-11-28"
+    },
+    "tof_down_left": {
+      "by": "serial",
+      "vid": "0403",
+      "pid": "6010",
+      "serial": "202206 6AE412",
+      "port": null,
+      "product": "SIPEED SIPEED Meta Sense Lite",
+      "added": "2026-11-28",
+      "interface": "00"
+    },
+    "tof_down_right": {
+      "by": "serial",
+      "vid": "0403",
+      "pid": "6010",
+      "serial": "202206 4AC812",
+      "port": null,
+      "product": "SIPEED SIPEED Meta Sense Lite",
+      "added": "2026-11-28",
+      "interface": "00"
     }
   }
 }

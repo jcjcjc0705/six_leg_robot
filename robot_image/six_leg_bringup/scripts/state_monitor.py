@@ -7,14 +7,16 @@ Every `period` seconds it publishes diagnostic_msgs/DiagnosticArray on `diagnost
 namespace): one status per joint from dynamic_joint_states (every state interface the driver has:
 position, velocity, effort or current, temperatures, error code, ...), one for the IMU from `imu`,
 one per LiDAR (`scans`: its scan rate and how many beams returned), one per camera (`cameras`: its
-depth and color rates and sizes, from their camera_info, not the images), and one per ros2_control hardware
+depth and color rates and sizes, from their camera_info, not the images), one per ToF (`tofs`: its depth
+rate and size, likewise), and one per ros2_control hardware
 component (controller_manager's list, every 2 s). Foxglove's
 Diagnostics panels list them by name, coloured by level:
   ERROR  the driver reports a fault, a temperature is at or above temperature_error, the IMU
          sends NaN (its driver has no data), or a LiDAR's port is missing or held by another program
   WARN   a temperature is at or above temperature_warn, the IMU comes slower than imu_min_rate, a
-         LiDAR scans slower than lidar_min_rate, a camera stream comes slower than camera_min_rate,
-         or a LiDAR's or camera's driver is released for a tool (driver_port.py)
+         LiDAR scans slower than lidar_min_rate, a camera stream comes slower than camera_min_rate or a
+         ToF slower than tof_min_rate, or a LiDAR's, camera's or ToF's driver is released for a tool
+         (driver_port.py)
   STALE  nothing new for stale_after seconds
 A hardware component that isn't active for 3 s (it didn't start: a motor not answering, ...; or it
 was set unconfigured on purpose) is an ERROR, and logged once with the commands to retry it.
@@ -109,16 +111,22 @@ class StateMonitor(Node):
         self.create_timer(2.0, self.poll_hardware)
 
     def setup_cameras(self, latched):
-        self.camera_min_rate = self.declare_parameter('camera_min_rate', 20.0).value
-        self.cameras = {}             # namespace -> {'depth': [times, (w, h)], 'color': ..., 'port': state}
-        for ns in [c for c in self.declare_parameter('cameras', ['']).value if c]:
-            cam = self.cameras[ns] = {'port': 'running'}
-            for stream in ('depth', 'color'):
-                cam[stream] = [collections.deque(maxlen=120), None]
-                self.create_subscription(CameraInfo, f'{ns}/{stream}/camera_info',
-                                         lambda m, e=cam[stream]: self.on_camera_info(e, m), qos_profile_sensor_data)
-            self.create_subscription(String, f'{ns}/camera_port/state',
-                                     lambda m, c=cam: c.__setitem__('port', m.data), latched)
+        """The cameras' and ToFs' entries: namespace -> {'streams', 'min_rate', <stream>: [times, (w, h)],
+        'port': driver_port's state}."""
+        camera_min = self.declare_parameter('camera_min_rate', 20.0).value
+        tof_min = self.declare_parameter('tof_min_rate', 8.0).value
+        self.cameras = {}
+        for param, streams, port_node, min_rate in (('cameras', ('depth', 'color'), 'camera_port', camera_min),
+                                                    ('tofs', ('depth',), 'tof_port', tof_min)):
+            for ns in [c for c in self.declare_parameter(param, ['']).value if c]:
+                cam = self.cameras[ns] = {'port': 'running', 'streams': streams, 'min_rate': min_rate}
+                for stream in streams:
+                    cam[stream] = [collections.deque(maxlen=120), None]
+                    self.create_subscription(CameraInfo, f'{ns}/{stream}/camera_info',
+                                             lambda m, e=cam[stream]: self.on_camera_info(e, m),
+                                             qos_profile_sensor_data)
+                self.create_subscription(String, f'{ns}/{port_node}/state',
+                                         lambda m, c=cam: c.__setitem__('port', m.data), latched)
 
     @staticmethod
     def on_camera_info(entry, msg):
@@ -129,7 +137,7 @@ class StateMonitor(Node):
         name = ns.strip('/').rsplit('/', 1)[-1]
         s = DiagnosticStatus(name=name, hardware_id=name)
         rates, ages, parts = {}, {}, []
-        for stream in ('depth', 'color'):
+        for stream in cam['streams']:
             times, size = cam[stream]
             rates[stream] = sum(1 for t in times if t > now - 2.0) / 2.0
             ages[stream] = now - times[-1] if times else float('inf')
@@ -141,9 +149,9 @@ class StateMonitor(Node):
             s.level = STALE
             s.message = ('no images yet (camera not found yet?)' if not parts else
                          f'no images for {min(ages.values()):.1f} s')
-        elif min(rates.values()) < self.camera_min_rate:
+        elif min(rates.values()) < cam['min_rate']:
             slow = min(rates, key=rates.get)
-            s.level, s.message = WARN, f'{slow} {rates[slow]:.1f} Hz, below {self.camera_min_rate:.0f}  ' + '  '.join(parts)
+            s.level, s.message = WARN, f'{slow} {rates[slow]:.1f} Hz, below {cam["min_rate"]:.0f}  ' + '  '.join(parts)
         else:
             s.level, s.message = OK, '  '.join(parts)
         s.values = [KeyValue(key='driver', value=cam['port'])] + [

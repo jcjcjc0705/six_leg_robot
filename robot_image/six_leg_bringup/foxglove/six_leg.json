@@ -179,12 +179,6 @@
         "imageTopic": "/camera_back/color/image_raw/compressed"
       }
     },
-    "Image!tof": {
-      "foxglovePanelTitle": "ToF SEN0581 ×4 (not yet)",
-      "imageMode": {
-        "imageTopic": "/tof/image/compressed"
-      }
-    },
     "Plot!ir": {
       "foxglovePanelTitle": "IR distance GP2Y0A02 ×6 (not yet)",
       "paths": [],
@@ -197,6 +191,18 @@
       "followingViewWidth": 10,
       "sidebarDimension": 60,
       "showPlotValuesInLegend": true
+    },
+    "Image!tof_left": {
+      "foxglovePanelTitle": "tof_down_left depth (red near, blue far)",
+      "imageMode": {
+        "imageTopic": "/tof_down_left/depth/colored"
+      }
+    },
+    "Image!tof_right": {
+      "foxglovePanelTitle": "tof_down_right depth (red near, blue far)",
+      "imageMode": {
+        "imageTopic": "/tof_down_right/depth/colored"
+      }
     }
   },
   "globalVariables": {},
@@ -241,7 +247,12 @@
       },
       "second": {
         "direction": "column",
-        "first": "Image!tof",
+        "first": {
+          "direction": "row",
+          "first": "Image!tof_left",
+          "second": "Image!tof_right",
+          "splitPercentage": 50
+        },
         "second": "Plot!ir",
         "splitPercentage": 55
       },

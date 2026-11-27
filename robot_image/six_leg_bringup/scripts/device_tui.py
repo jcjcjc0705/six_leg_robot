@@ -28,7 +28,8 @@ Keys:
   On a LiDAR: a starts its scan (the driver's start_scan), or after r takes the port back and starts
   the driver; d stops the scan (stop_scan: the motor stops too, the port stays held); r stops the
   driver and lets go of the port, for tmini_ui.py.
-  On a camera: r stops its driver, so realsense-viewer or rs-* tools can open it; a starts it again.
+  On a camera or ToF: r stops its driver, so realsense-viewer, rs-* tools or a010.py can open it; a
+  starts it again.
   q        quit
 Starting a DM limb enables its motors (zero gains until a controller commands); stopping or
 releasing it disables them, so a loaded joint drops: both ask first. Starting any device while a DM
@@ -60,7 +61,8 @@ from std_msgs.msg import String
 from std_srvs.srv import Empty, Trigger
 
 # driver_port.py's node names -> the kind of device, the topic to count, its type
-DRIVERS = {'lidar_port': ('LiDAR', 'scan', LaserScan), 'camera_port': ('camera', 'color/camera_info', CameraInfo)}
+DRIVERS = {'lidar_port': ('LiDAR', 'scan', LaserScan), 'camera_port': ('camera', 'color/camera_info', CameraInfo),
+           'tof_port': ('ToF', 'depth/camera_info', CameraInfo)}
 STATE_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 KINDS = [('damiao', 'DM motors'), ('oid_wheel', 'wheel'), ('wheeltec_gripper', 'gripper'),
          ('cmp10a', 'IMU'), ('IsaacSimImu', 'Isaac IMU'), ('isaac_sim', 'Isaac'), ('mock', 'mock')]
@@ -177,7 +179,8 @@ class DeviceTui(Node):
 
     def driver_names(self):
         """The LiDAR and camera rows, in the order shown: LiDARs, then cameras (with self.lock held)."""
-        return sorted(self.drivers, key=lambda n: (self.drivers[n]['kind'] != 'LiDAR', n))
+        order = {'LiDAR': 0, 'camera': 1, 'ToF': 2}
+        return sorted(self.drivers, key=lambda n: (order.get(self.drivers[n]['kind'], 3), n))
 
     def rate(self, name):
         now = time.monotonic()
@@ -204,6 +207,9 @@ class DeviceTui(Node):
         if d['kind'] == 'camera':
             return f'{name}: ' + ('driver started, images in a few s' if take else
                                   'driver stopped: realsense-viewer can open it now (a starts it again)')
+        if d['kind'] == 'ToF':
+            return f'{name}: ' + ('driver started, frames in about 1 s' if take else
+                                  'driver stopped, port free: a010.py can open it now (a starts it again)')
         return f'{name}: ' + ('driver started, scanning in about 2 s' if take else
                               'port released: tmini_ui.py can open it now (a takes it back)')
 
@@ -305,7 +311,7 @@ class DeviceTui(Node):
         if self.selected >= len(comps):
             name = lidars[self.selected - len(comps)]
             held = self.drivers[name]['state'] == 'running'
-            camera = self.drivers[name]['kind'] == 'camera'
+            camera = self.drivers[name]['kind'] in ('camera', 'ToF')
             if ch == ord('r'):
                 self.run_action(f"releasing {name}", lambda: self.driver_port(name, False))
             elif ch == ord('a') and not held:
@@ -372,6 +378,11 @@ class DeviceTui(Node):
             rate = self.rate(name)
             if d['kind'] == 'camera':
                 where, running, what = 'D455 (USB)', ('streaming' if rate > 1.0 else 'waiting'), 'color'
+            elif d['kind'] == 'ToF':
+                port = f'/dev/six_leg/{name}'
+                used.add(os.path.realpath(port))
+                where = f'{port} {"ok" if os.path.exists(port) else "MISSING"}'
+                running, what = ('streaming' if rate > 1.0 else 'waiting'), 'depth'
             else:
                 port = f'/dev/six_leg/{name}'
                 used.add(os.path.realpath(port))
@@ -436,10 +447,18 @@ def main():
     code = 0
     try:
         if args.once:
+            # Discovery takes a few s on a busy graph: refresh until two in a row find the same drivers
+            # (LiDARs, cameras, ToFs), at most 8 s; then 2 s more, their rates being over the last 2 s.
             node.refresh()
-            time.sleep(1.0)          # robot_description (the ports) and the LiDAR nodes, discovered
-            node.refresh()
-            time.sleep(2.0)          # the LiDARs' scan rate is over the last 2 s
+            seen, end = None, time.monotonic() + 8.0
+            while time.monotonic() < end:
+                time.sleep(1.0)
+                node.refresh()
+                now = set(node.drivers)
+                if now == seen and now:
+                    break
+                seen = now
+            time.sleep(2.0)
             print('\n'.join(node.table()))
         else:
             curses.wrapper(node.run)

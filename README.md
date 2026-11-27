@@ -54,18 +54,19 @@ docker/scripts/robot.sh build      # 建 six_leg_robot:local（約 20 s，meshes
 
 其他設定：
 - **部分組裝：** `docker/robot.env` 的 `JOINTS` 列出已接線的關節，`robot.sh` 和 `both.sh` 照這個啟動，controller 也只管這些關節。現在列的是測試台（lf 的 J2、J3 和輪子），整台接好後改成 `all`。臨時改可以這樣下：`JOINTS=all docker/scripts/robot.sh`。關節名稱見 `robot_image/six_leg_bringup/launch/bringup.launch.py`。
-- **設備的名稱：** 每肢一個 USB2CAN、IMU 和兩顆 LiDAR 都用 `robot_image/hardware/udev/usb_names.py` 固定成 `/dev/six_leg/<名稱>`：`can_lf`、`can_lr`、`can_rf`、`can_rr`、`can_arm_l`、`can_arm_r`、`imu`、`lidar_up`、`lidar_down`。每台要接它們的電腦（桌機的測試台、AIPC）各命名一次（安裝規則時要 sudo）：`python3 robot_image/hardware/udev/usb_names.py` 開選單，或 `add /dev/ttyACM0 can_arm_l`。哪個轉接器接哪一肢就記在這裡；轉接器換到別肢，刪掉重新命名。同款的裝置要全部插著再命名。便宜的 CP2102 轉接板序號常常都是 `0001`（IMU、LiDAR 的都是），這時只能用 USB 孔認；用 `python3 robot_image/hardware/udev/cp210x_serial.py`（選單；`usb_names.py` 的選單 9 也是它）給它一個自己的序號（只改序號，要 `pyusb` 和 sudo），就能用序號認、插哪個孔都行。要臨時用別的路徑，`LAUNCH_ARGS` 加 `port_lf:=/dev/ttyACM0`。
-- **有哪些設備就開哪些（`DEVICES`）：** `robot.sh` 啟動時印出設備表。`docker/robot.env` 的 `DEVICES` 空白（auto）時，`JOINTS` 裡沒插的那一肢連同它的輪子或夾爪會被拿掉，沒插 IMU、LiDAR 或相機就不開它，其他照常啟動；`DEVICES=all` 時缺一個就不啟動，並列出缺哪些（整台組好後用這個）。一個設備都沒有時兩種都不啟動。只有 LiDAR 或相機、沒有任何一肢也沒有 IMU 時照樣啟動，只是沒有 controller_manager。
+- **設備的名稱：** 每肢一個 USB2CAN、IMU、兩顆 LiDAR 和四顆 ToF 都用 `robot_image/hardware/udev/usb_names.py` 固定成 `/dev/six_leg/<名稱>`：`can_lf`、`can_lr`、`can_rf`、`can_rr`、`can_arm_l`、`can_arm_r`、`imu`、`lidar_up`、`lidar_down`、`tof_up_left`、`tof_up_right`、`tof_down_left`、`tof_down_right`（ToF 一顆有兩個序列埠，取名時選介面 00）。每台要接它們的電腦（桌機的測試台、AIPC）各命名一次（安裝規則時要 sudo）：`python3 robot_image/hardware/udev/usb_names.py` 開選單，或 `add /dev/ttyACM0 can_arm_l`。哪個轉接器接哪一肢就記在這裡；轉接器換到別肢，刪掉重新命名。同款的裝置要全部插著再命名。便宜的 CP2102 轉接板序號常常都是 `0001`（IMU、LiDAR 的都是），這時只能用 USB 孔認；用 `python3 robot_image/hardware/udev/cp210x_serial.py`（選單；`usb_names.py` 的選單 9 也是它）給它一個自己的序號（只改序號，要 `pyusb` 和 sudo），就能用序號認、插哪個孔都行。要臨時用別的路徑，`LAUNCH_ARGS` 加 `port_lf:=/dev/ttyACM0`。
+- **有哪些設備就開哪些（`DEVICES`）：** `robot.sh` 啟動時印出設備表。`docker/robot.env` 的 `DEVICES` 空白（auto）時，`JOINTS` 裡沒插的那一肢連同它的輪子或夾爪會被拿掉，沒插 IMU、LiDAR、相機或 ToF 就不開它，其他照常啟動；`DEVICES=all` 時缺一個就不啟動，並列出缺哪些（整台組好後用這個）。一個設備都沒有時兩種都不啟動。只有 LiDAR、相機或 ToF，沒有任何一肢也沒有 IMU 時照樣啟動，只是沒有 controller_manager。
 - **插著但起不來的設備**（馬達或夾爪不回應、DM 拒絕使能）：auto 時其他設備照常啟動，只有它和用到它的 controller 不啟動。`state_monitor` 會在紀錄和 Foxglove 的 diagnostics（`hardware <名稱>`，紅色）說哪個沒起來。修好後（例如接上電源）不用重開，在 stack 的 shell 打 `devices`，選它按 `a`。`DEVICES=all` 時整個 stack 停下。不管哪種，controller_manager 本身一結束，整個 stack 就跟著停，不會留下看起來活著、其實不能控制的 container。
 - **每個設備的狀態：在 stack 的 shell 裡打 `devices`。** `robot.sh` 進去的那個 shell 就可以，不用另開終端機（`sim.sh` 的 shell 自動看 `/sim`）。它打開 `device_tui`：每個設備一列，有它的序列埠在不在、狀態、用到它的 controller。選一個設備按：
   - `a` 啟動：設備變 active，再啟動它的 controller；同一個轉接器上沒在跑的設備也一起接回來。起不來的設備修好後用這個重試。
   - `d` 停止：只停這一個，先停它的 controller，再把設備變 inactive，序列埠還佔著。
-  - `r` 放開序列埠：給 `dm_tui.py`、`oid_tui.py`、`gripper_tui.py`、`cmp10a_ui.py`、`tmini_ui.py` 這些直接跟設備通訊的工具用，用完按 `a` 接回來。相機是停掉它的驅動，給 `realsense-viewer` 或 `rs-*` 工具用。一肢的 DM 和它的輪子或夾爪共用一個 USB2CAN（`hw_transport` 讓同一個 port 只開一次，最後一個放開才關），所以 `r` 會一起放開那個轉接器上的所有設備，確認時會列出來。
+  - `r` 放開序列埠：給 `dm_tui.py`、`oid_tui.py`、`gripper_tui.py`、`cmp10a_ui.py`、`tmini_ui.py` 這些直接跟設備通訊的工具用，用完按 `a` 接回來。相機是停掉它的驅動，給 `realsense-viewer` 或 `rs-*` 工具用；ToF 是停掉驅動、放開序列埠，給 `a010.py` 用。一肢的 DM 和它的輪子或夾爪共用一個 USB2CAN（`hw_transport` 讓同一個 port 只開一次，最後一個放開才關），所以 `r` 會一起放開那個轉接器上的所有設備，確認時會列出來。
   - DM 和夾爪是兩個設備（各自的 plugin、各自的 controller），只是共用轉接器：停掉 DM 只是讓馬達失能，夾爪照常；夾爪起不來也不會拖垮那一肢的 DM。
   - DM 會因此使能或失能時先問；有 DM 在 active 時啟動別的設備也會先問：設備啟動的那段時間 controller_manager 的迴圈會停（IMU 約 15 ms，不回應的夾爪約 110 ms，DM 更久），active 的 DM 超過 0.1 s 沒回授就會報錯、失能。
   - 在主機上，`docker/scripts/robot.sh devices` 做一樣的事；stack 沒在跑時，它印出這台電腦現在有哪些設備、stack 會用哪些。
 - **LiDAR：** 實機的 `/lidar_up/scan`、`/lidar_down/scan`（`sensor_msgs/LaserScan`，10 Hz）由 `ydlidar_ros2_driver` 發布，每顆一個 node，設定在 `robot_image/hardware/sensors/ydlidar_tmini_plus`。`lidar:=true` 兩顆都要有，`lidar:=false` 不用，`lidar:=auto`（預設）照 `DEVICES`。`devices` 裡選一顆按 `d`、`a` 停止、重新開始掃描。看掃描、改掃描頻率、量它朝哪個方向和保護棚擋住的角度用 `python3 robot_image/hardware/sensors/ydlidar_tmini_plus/tools/tmini_ui.py --lang zh`；stack 在跑時先在 `devices` 選那顆按 `r`，用完按 `a`。
 - **相機：** 兩台 RealSense D455 由 Intel 的 `realsense2_camera` 發布：`/camera_front/color/image_raw`、`/camera_front/depth/image_rect_raw`（848×480、30 Hz），還有壓縮的 `.../compressed`；`camera_back` 一樣。哪台是前、哪台是後照序號，記在 `robot_image/hardware/sensors/realsense_d455/config/cameras.yaml`。`camera:=true` 兩台都要有，`camera:=false` 不用，`camera:=auto`（預設）照 `DEVICES`。一定要接 USB 3：接到 USB 2 時設備表會說。
+- **ToF：** 四顆 SEN0581 各一個 `a010_node.py`（`robot_image/hardware/sensors/sen0581_tof`）：`/tof_down_left/depth/image_raw`（16UC1，mm）、`.../depth/camera_info`、`/tof_down_left/points`，100×100、每秒 10 幀。`tof:=true` 四顆都要有，`tof:=false` 不用，`tof:=auto`（預設）照 `DEVICES`。
 - **IMU：** 實機的 `/imu` 由 `cmp10a_imu_hardware` 發布；`imu:=true` 一定要有，`imu:=false` 不用，`imu:=auto`（預設）照 `DEVICES`。看資料、改設定、校正用 `python3 robot_image/hardware/sensors/cmp10a_imu_hardware/tools/cmp10a_ui.py --lang zh`；stack 在跑時先在 stack 的 shell 打 `devices`，選 `imu` 按 `r`，用完按 `a`。
 - **停止：** 離開 shell、`down`，或在啟動途中按 Ctrl+C，都會送 SIGINT，並等最多 20 s 讓馬達失能。不要用 `docker kill` 或 `docker rm -f`：它們不經過關閉流程，TIMEOUT 為 0 的 DM 會維持使能。
 - **個別除錯：**
@@ -216,7 +217,7 @@ stack 啟動時一起開 rosbridge（base image 的 `rosbridge_suite`），Foxgl
 2. 匯入版面 `robot_image/six_leg_bringup/foxglove/six_leg.json`（Layouts → Import）：
    - 左邊（一半寬）：上面是兩顆 LiDAR 的掃描（3D 面板，以 `base_link` 為準），下面是兩台相機的彩色影像（壓縮的；原始影像太大，走 Wi-Fi 會塞住）。
    - 中間（四分之一寬）：上面約四成是 IMU 的角速度、加速度、roll/pitch/yaw 曲線；下面是每顆馬達、IMU、LiDAR 和相機的狀態（`/diagnostics`，由 `state_monitor` 每 0.5 s 整理一次）。故障碼不是 0、溫度到 60 °C 是紅色，50 °C 是黃色，0.5 s 沒更新是灰色。點一項，它的全部數值出現在最下面。
-   - 右邊（四分之一寬）：留給 ToF（SEN0581 ×4）和紅外線測距（GP2Y0A02 ×6）的面板，接上之後再設定 topic。
+   - 右邊（四分之一寬）：上面是 `tof_down_left`、`tof_down_right` 的彩色深度（近的紅、遠的藍）；下面留給紅外線測距（GP2Y0A02 ×6），接上之後再設定。
    - 模擬那份的 topic 是 `/sim/diagnostics`、`/sim/imu`，在面板設定裡換。
 
 - 不要在 Foxglove 開相機的原始影像（`.../image_raw`、`.../image_rect_raw`）：每張 1.2 MB、每秒 30 張，rosbridge 轉不過去，會一直報「Unable to serialize message」，還會拖慢 IMU 這些其他的資料。用 `.../compressed`。
@@ -252,6 +253,7 @@ dev 的 image 是機器人 image 加上 onnxruntime（`docker/dev/Dockerfile`）
 | Yahboom CMP10A IMU | `hardware/sensors/cmp10a_imu_hardware` | 可用（還沒裝上機身） |
 | YDLIDAR T-mini Plus ×2 | `hardware/sensors/ydlidar_tmini_plus` | 可用（還沒裝上機身） |
 | RealSense D455 ×2 | `hardware/sensors/realsense_d455` | 可用（還沒裝上機身） |
-| GPS、ToF、紅外線、MANGO X4 集線板 | `hardware/…` | 空資料夾，README 寫了要做什麼 |
+| SEN0581 ToF ×4 | `hardware/sensors/sen0581_tof` | 可用（兩顆，還沒裝上機身） |
+| GPS、紅外線、MANGO X4 集線板 | `hardware/…` | 空資料夾，README 寫了要做什麼 |
 
 感測器的接法（哪些直接接 AIPC、哪些經 hub、哪些經 MANGO X4 板）見 `docs/ARCHITECTURE.md` 10。

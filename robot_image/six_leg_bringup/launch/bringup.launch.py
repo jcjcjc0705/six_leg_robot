@@ -26,8 +26,11 @@ lidar:=true requires both, lidar:=false starts neither. Each RealSense D455 pres
 in realsense_d455/config/cameras.yaml) gets a realsense2_camera node (realsense_d455's d455.yaml)
 named after it, under driver_port.py (node camera_port in its namespace): /camera_front/color/image_raw,
 /camera_front/depth/image_rect_raw, their camera_info and compressed images, frames camera_front_link
-and the optical frames the driver publishes from it; camera:= like lidar:=. With LiDARs or cameras but
-no limb and no IMU there is no ros2_control device,
+and the optical frames the driver publishes from it; camera:= like lidar:=. Each SEN0581 ToF present
+(/dev/six_leg/tof_down_left, ...) gets sen0581_tof's a010_node.py named after it, under driver_port.py
+(node tof_port): /tof_down_left/depth/image_raw (16UC1, mm), its camera_info and /tof_down_left/points,
+in frame tof_down_left_optical_frame; tof:= like lidar:=. With LiDARs, cameras or ToFs but no limb and no
+IMU there is no ros2_control device,
 so no controller_manager either: robot_state_publisher (their frames), the LiDARs, state_monitor and
 rosbridge.
 
@@ -86,6 +89,7 @@ GRIPPER_HARDWARE = ('real', 'mock')   # backends with the grippers (urdf/six_leg
 PORTS = list(LIMBS)
 
 IMU_HARDWARE = ('isaac', 'real')   # backends with an IMU (urdf/six_leg.urdf.xacro)
+CAMERA_STAGGER = 5.0               # s between the cameras' first starts
 COMMAND_TIMEOUT = 0.5   # s without a MitCommand before a limb goes to damping
 DAMPING_KD = 1.0        # N*m*s/rad while damping
 
@@ -107,6 +111,7 @@ ARGUMENTS = [
     ('imu_axes', 'x y z', 'the IMU axis along base_link x, y and z (cmp10a_imu_hardware README)'),
     ('lidar', 'auto', 'hardware:=real: the two T-mini Plus LiDARs; auto = as devices says, true or false'),
     ('camera', 'auto', 'hardware:=real: the two RealSense D455; auto = as devices says, true or false'),
+    ('tof', 'auto', 'hardware:=real: the four SEN0581 ToFs; auto = as devices says, true or false'),
     ('foxglove', 'true', 'state_monitor (diagnostics of the motors, IMU and LiDARs) and rosbridge for Foxglove'),
     ('foxglove_port', '9090', "rosbridge's websocket port; 0 = no rosbridge (another stack in this domain has it)"),
     ('foxglove_write', 'false', 'let Foxglove publish topics, call services and set parameters'),
@@ -169,17 +174,19 @@ def launch_setup(context):
     notes = []
     lidars = []
     cameras = []
+    tofs = []
     cm = True             # controller_manager: there is a ros2_control device
     if arg('hardware') == 'real':
         # Only what is plugged in (devices:=auto), or everything asked for (devices:=all).
         plan = resolve(joints, arg('devices').lower(), arg('imu').lower(), ports, arg('port_imu'),
                        arg('lidar').lower(), {n: arg(f'port_{n}') for n in LIDARS},
-                       camera=arg('camera').lower(),
+                       camera=arg('camera').lower(), tof=arg('tof').lower(),
                        cameras=load_cameras(os.path.join(get_package_share_directory('realsense_d455'),
                                                          'config', 'cameras.yaml')))
-        joints, imu, lidars, cameras, cm = plan.joints, plan.imu, plan.lidars, plan.cameras, plan.ros2_control
+        joints, imu, lidars, cameras, tofs = plan.joints, plan.imu, plan.lidars, plan.cameras, plan.tofs
+        cm = plan.ros2_control
         notes.append(LogInfo(msg='\n'.join(plan.lines + (
-            [] if cm else ['No limb and no IMU: no controller_manager, only the LiDARs and cameras.']))))
+            [] if cm else ['No limb and no IMU: no controller_manager, only the LiDARs, cameras and ToFs.']))))
     description_args = ' '.join(
         [f'joints:={joints}', f'imu:={str(imu).lower()}', f'port_imu:={arg("port_imu")}',
          f'"imu_axes:={arg("imu_axes")}"'] +
@@ -236,10 +243,11 @@ def launch_setup(context):
     def under(name):
         return f'/{namespace}/{name}' if namespace else f'/{name}'
 
-    def driver(node, name, command, lock=''):
+    def driver(node, name, command, lock='', start_delay=0.0):
         """scripts/driver_port.py running command, in the device's namespace (respawned if it exits)."""
         return Node(package='six_leg_bringup', executable='driver_port.py', name=node,
-                    namespace=under(name), parameters=[{'command': command, 'lock': lock}],
+                    namespace=under(name),
+                    parameters=[{'command': command, 'lock': lock, 'start_delay': float(start_delay)}],
                     respawn=True, respawn_delay=2.0, output='both')
     if lidars:
         # The port locked first (the SDK doesn't), then the driver with the shared settings and then
@@ -260,10 +268,20 @@ def launch_setup(context):
         d455 = os.path.join(get_package_share_directory('realsense_d455'), 'config', 'd455.yaml')
         exe = os.path.join(get_package_prefix('realsense2_camera'), 'lib', 'realsense2_camera',
                            'realsense2_camera_node')
-        for name, serial in cameras:
-            extra.append(driver('camera_port', name, [
+        # One at a time, CAMERA_STAGGER s apart: two D455 starting together have hung the USB
+        # controller they share (realsense_d455 README).
+        for k, (name, serial) in enumerate(cameras):
+            extra.append(driver('camera_port', name, start_delay=k * CAMERA_STAGGER, command=[
                 exe, '--ros-args', '-r', f'__node:={name}', '-r', f'__ns:=/{namespace}' if namespace else '__ns:=/',
                 '--params-file', d455, '-p', f'camera_name:={name}', '-p', f"serial_no:='{serial}'"]))
+    if tofs:
+        # a010_node.py opens its port exclusively itself, so driver_port doesn't lock it.
+        a010 = os.path.join(get_package_share_directory('sen0581_tof'), 'config', 'a010.yaml')
+        exe = os.path.join(get_package_prefix('sen0581_tof'), 'lib', 'sen0581_tof', 'a010_node.py')
+        for name, port in tofs:
+            extra.append(driver('tof_port', name, [
+                exe, '--ros-args', '-r', f'__node:={name}', '-r', f'__ns:=/{namespace}' if namespace else '__ns:=/',
+                '--params-file', a010, '-p', f'port:={port}', '-p', f'frame_id:={name}_optical_frame']))
     if imu:
         # imu_sensor_broadcaster publishes on its own ~/imu; the stack's IMU is <namespace>/imu.
         base = f'/{namespace}' if namespace else ''
@@ -277,14 +295,16 @@ def launch_setup(context):
                       namespace=namespace, output='both',
                       parameters=[{'hardware': arg('hardware'), 'mirror': mirror, 'joints': joints,
                                    'lidars': [n for n, _ in lidars] or [''],
-                                   'cameras': [n for n, _ in cameras] or ['']}]))
+                                   'cameras': [n for n, _ in cameras] or [''],
+                                   'tofs': [n for n, _ in tofs] or ['']}]))
     foxglove = arg('foxglove').lower() in ('true', '1', 'yes')
     bridge = []
     if foxglove:
         order = [j for limb in LIMBS.values() for j in limb] + WHEELS + GRIPPERS
         extra.append(Node(package='six_leg_bringup', executable='state_monitor.py', name='state_monitor',
                           namespace=namespace, parameters=[{'joints': order, 'scans': scans or [''],
-                                                                   'cameras': [under(n) for n, _ in cameras] or ['']}],
+                                                                   'cameras': [under(n) for n, _ in cameras] or [''],
+                                                                   'tofs': [under(n) for n, _ in tofs] or ['']}],
                           output='both'))
         port = int(arg('foxglove_port'))
         if port:
