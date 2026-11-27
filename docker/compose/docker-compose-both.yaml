@@ -1,0 +1,7 @@
+# The real robot and its Isaac Sim copy at once (docker/scripts/both.sh). The services are not
+# redefined here: they are included from their own files, so there is one definition of each.
+name: six_leg_robot
+
+include:
+  - docker-compose-robot.yaml
+  - docker-compose-sim.yaml

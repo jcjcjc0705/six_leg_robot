@@ -1,0 +1,6 @@
+# lidar_up (the T-mini Plus above the body): its own settings, over tmini_plus.yaml.
+# tools/tmini_ui.py writes these two lines (Settings, Blocked angles); rebuild the image to use them.
+/**:
+  ros__parameters:
+    frequency: 10.0           # scans/s, 6-12; 10 gives about 400 points (0.9 deg) a turn, 6 about 670 (0.54 deg)
+    ignore_array: ""          # ROS angle ranges to drop, "a1,a2,b1,b2" (deg, -180..180): the guard's pillars

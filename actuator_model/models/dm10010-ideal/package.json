@@ -1,0 +1,19 @@
+{
+    "format": 1,
+    "actuator": "dm10010",
+    "kind": "ideal",
+    "arguments": {
+        "torque_limit": 40.0,
+        "knee_speed": 10.47,
+        "no_load_speed": 15.7
+    },
+    "rotor_inertia": 0.069,
+    "within_step": 1.0,
+    "armature_at_nominal_gains": 0.08191666666666667,
+    "nominal_kp": 100.0,
+    "nominal_kd": 5.0,
+    "dt": 0.005,
+    "torque_limit": 40.0,
+    "created": "2026-11-24 15:34:17",
+    "source": "datasheet"
+}

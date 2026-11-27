@@ -1,0 +1,23 @@
+{
+    "format": 1,
+    "actuator": "dm4310",
+    "kind": "ideal",
+    "arguments": {
+        "torque_limit": 3.0,
+        "knee_speed": 12.57,
+        "no_load_speed": 20.9
+    },
+    "rotor_inertia": 0.0025,
+    "within_step": 1.0,
+    "armature_at_nominal_gains": 0.015416666666666667,
+    "nominal_kp": 100.0,
+    "nominal_kd": 5.0,
+    "dt": 0.005,
+    "torque_limit": 3.0,
+    "created": "2026-11-25 14:30:37",
+    "source": "hypothesis",
+    "hypothesis": "late",
+    "description": "ideal with 20 ms delay of its own",
+    "delay_steps": 4,
+    "held_out": true
+}

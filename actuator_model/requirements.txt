@@ -1,0 +1,14 @@
+# Dependencies of actuator_model/ and bench/synthetic_bench.py.
+#
+# Install the torch build that matches your CUDA version if the default wheel
+# does not: https://pytorch.org/get-started/locally/
+
+numpy
+scipy
+pandas
+matplotlib
+torch>=2.0
+tensorboard
+# export_onnx.py (model.onnx for Isaac Sim's motor model node)
+onnx
+onnxruntime

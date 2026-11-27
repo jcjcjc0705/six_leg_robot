@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "six-leg-lab"
+version = "0.1.0"
+description = "The six-legged robot in Isaac Lab: robot, motor-model actuators, RL tasks"
+requires-python = ">=3.11"
+dependencies = ["pyyaml", "pandas<2.3", "numpy<2"]  # Isaac Lab and Isaac Sim need numpy 1.x
+
+[tool.setuptools.packages.find]
+include = ["six_leg_lab*"]

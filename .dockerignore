@@ -1,0 +1,10 @@
+# Build context is the repository root; only the robot image's inputs go in.
+*
+!robot/
+!robot_image/
+# 331 MB of STL that only RViz on a workstation needs; the image keeps the URDF without them.
+robot/meshes/
+**/__pycache__/
+**/build/
+**/install/
+**/log/

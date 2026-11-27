@@ -1,0 +1,40 @@
+# A shell for feature programs, next to whichever robot stack is running (robot, mock, isaac,
+# sim or both): ros2_ws/src is mounted at /workspaces/src, build it with r. Features talk to the
+# robot only through topics (/mit_controller_<limb>/commands, /wheel_controller/commands, ...).
+# Experiments run in here too: `ros2 run six_leg_control experiment` (six_leg_control's experiment_cli).
+name: six_leg_robot
+
+services:
+  dev:
+    build:
+      context: ../dev           # FROM six_leg_robot:local: build the robot image first
+    image: six_leg_dev:local
+    container_name: six_leg_dev
+    init: true                  # so sleep stops at once on docker stop
+
+    network_mode: host
+    ipc: host
+
+    environment:
+      - ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-1}
+      # The two ROS domains of docker/robot.env, for `ros2 run six_leg_control experiment`, which
+      # looks for this machine's stacks on both.
+      - ROBOT_DOMAIN_ID=${ROBOT_DOMAIN_ID:-1}
+      - SIM_DOMAIN_ID=${SIM_DOMAIN_ID:-2}
+      - ROS_STATIC_PEERS=${ROS_STATIC_PEERS:-}
+      # UDP only, so it also reaches Isaac Sim on the host (/isaac/odom) in isaac and both mode.
+      - FASTDDS_BUILTIN_TRANSPORTS=UDPv4
+      # No root-owned __pycache__ in ros2_ws/src (the packages run from it, --symlink-install).
+      - PYTHONDONTWRITEBYTECODE=1
+      - DISPLAY=${DISPLAY:-}
+      - QT_X11_NO_MITSHM=1
+
+    working_dir: /workspaces
+    volumes:
+      - ../../ros2_ws/src:/workspaces/src
+      - ../../experiments:/experiments           # command sequences, policies, recordings
+      - ../../sim_isaac:/sim_isaac:ro           # stand.py and the other simulation examples
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw         # RViz / rqt (run xhost +local: on the host)
+      - /etc/localtime:/etc/localtime:ro         # the host's time zone, for the experiment ids
+
+    command: sleep infinity

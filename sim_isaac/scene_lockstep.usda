@@ -1,0 +1,117 @@
+#usda 1.0
+(
+    customLayerData = {
+        dictionary cameraSettings = {
+            dictionary Front = {
+                double3 position = (5, 0, 0)
+                double radius = 5
+            }
+            dictionary Perspective = {
+                double3 position = (5, 5, 5)
+                double3 target = (-3.978038431995401e-8, -3.978038254359717e-8, 7.956076863990802e-8)
+            }
+            dictionary Right = {
+                double3 position = (0, -5, 0)
+                double radius = 5
+            }
+            dictionary Top = {
+                double3 position = (0, 0, 5)
+                double radius = 5
+            }
+            string boundCamera = "/OmniverseKit_Persp"
+        }
+        dictionary renderSettings = {
+        }
+    }
+    defaultPrim = "test04"
+    doc = "test04.usd for six_leg_robot: ROS 2 topics under /isaac, domain 2. Written by sim_isaac/make_scene.py; edit that, not this. Physics 200 Hz, frames 200 Hz."
+    endTimeCode = 1000000
+    metersPerUnit = 1
+    startTimeCode = 0
+    subLayers = [
+        @../../test_six_leg/test04.usd@
+    ]
+    timeCodesPerSecond = 200
+    upAxis = "Z"
+)
+
+over "physicsScene" (
+    prepend apiSchemas = ["PhysxSceneAPI"]
+)
+{
+    uint physxScene:timeStepsPerSecond = 200
+}
+
+over "test04"
+{
+    over "Graph"
+    {
+        over "ROS_JointStates"
+        {
+            over "Context"
+            {
+                custom uchar inputs:domain_id = 2
+                custom bool inputs:useDomainIDEnvVar = 0
+            }
+
+            over "PublisherJointState"
+            {
+                custom string inputs:topicName = "/isaac/joint_states"
+            }
+
+            over "SubscriberJointGains"
+            {
+                custom uint64 inputs:queueSize = 1
+                custom string inputs:topicName = "/isaac/joint_gains"
+            }
+
+            over "SubscriberJointState"
+            {
+                custom uint64 inputs:queueSize = 1
+                custom string inputs:topicName = "/isaac/joint_command"
+            }
+
+            over "PublisherOdometry"
+            {
+                custom string inputs:topicName = "/isaac/odom"
+            }
+        }
+    }
+
+    over "leg_lf_3_1"
+    {
+        float physics:mass = 1.2724975
+    }
+
+    over "leg_lr_3_1"
+    {
+        float physics:mass = 1.27249
+    }
+
+    over "leg_rf_3_1"
+    {
+        float physics:mass = 1.2724975
+    }
+
+    over "leg_rr_3_1"
+    {
+        float physics:mass = 1.2744515
+    }
+
+    over "arm_l_3_1"
+    {
+        float physics:mass = 1.2325436
+    }
+
+    over "arm_r_3_1"
+    {
+        float physics:mass = 1.2325437
+    }
+}
+
+over "colliders" (
+    active = false
+)
+{
+}
+

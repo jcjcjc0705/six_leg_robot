@@ -1,0 +1,28 @@
+{
+    "format": 1,
+    "actuator": "dm10010",
+    "kind": "ideal",
+    "arguments": {
+        "torque_limit": 34.0,
+        "knee_speed": 8.8995,
+        "no_load_speed": 13.344999999999999,
+        "static_friction": 1.8,
+        "coulomb_friction": 0.5,
+        "viscous_friction": 0.095,
+        "stribeck_speed": 1.0,
+        "friction_speed": 0.3
+    },
+    "rotor_inertia": 0.08944444444444445,
+    "within_step": 1.0,
+    "armature_at_nominal_gains": 0.10236111111111112,
+    "nominal_kp": 100.0,
+    "nominal_kd": 5.0,
+    "dt": 0.005,
+    "torque_limit": 34.0,
+    "created": "2026-11-25 14:30:37",
+    "source": "hypothesis",
+    "hypothesis": "worst",
+    "description": "slow and lossy together",
+    "delay_steps": 2,
+    "held_out": true
+}

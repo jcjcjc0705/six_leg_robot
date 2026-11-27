@@ -1,0 +1,42 @@
+{
+  "host": "scream",
+  "note": "written by usb_names.py in this folder; /dev/six_leg/<name> on this machine",
+  "names": {
+    "can_arm_l": {
+      "by": "serial",
+      "vid": "2e88",
+      "pid": "4603",
+      "serial": "00000000050C",
+      "port": null,
+      "product": "HDSC CDC Device",
+      "added": "2026-11-27"
+    },
+    "imu": {
+      "by": "serial",
+      "vid": "10c4",
+      "pid": "ea60",
+      "serial": "IMU",
+      "port": null,
+      "product": "Silicon Labs CP2102 USB to UART Bridge Controller",
+      "added": "2026-11-27"
+    },
+    "lidar_down": {
+      "by": "serial",
+      "vid": "10c4",
+      "pid": "ea60",
+      "serial": "LIDAR-DOWN",
+      "port": null,
+      "product": "Silicon Labs CP2102 USB to UART Bridge Controller",
+      "added": "2026-11-27"
+    },
+    "lidar_up": {
+      "by": "serial",
+      "vid": "10c4",
+      "pid": "ea60",
+      "serial": "LIDAR-UP",
+      "port": null,
+      "product": "Silicon Labs CP2102 USB to UART Bridge Controller",
+      "added": "2026-11-27"
+    }
+  }
+}

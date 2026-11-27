@@ -1,0 +1,5 @@
+#!/bin/bash
+# devices: every device of this container's robot stack, to start, stop or release it (device_tui).
+# Type it in the stack's shell (docker/scripts/robot.sh, sim.sh). Installed into the package's bin/,
+# which the ROS environment puts on PATH.
+exec ros2 run six_leg_bringup device_tui "$@"

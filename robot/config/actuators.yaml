@@ -1,0 +1,47 @@
+# Which motor drives which joint, and through what (docs/ARCHITECTURE.md 5.2, 6.3).
+#
+# Read by:
+#   sim_isaac/make_scene.py --gate  the joints' armature in scene_gate.usda (5.4)
+#   the motor model node            (isaac_sim_hardware, started by the bring-up with hardware:=isaac):
+#                                   which motor model package each joint runs, the reduction
+#                                   between the motor's output shaft and the joint, the wheel
+#                                   model, the damping and policy_delay_steps
+#
+# Joints are matched by fnmatch patterns over the URDF / test04 joint names; the first match wins.
+# Units: joint side, SI. kp and kd are the nominal gains the armature's within-step term is
+# computed for (the stance gains of sim_isaac/stand.py); the gains actually used come with every
+# MIT command.
+
+# Motor model packages, directories under actuator_model/models (in the robot containers: /models).
+motors:
+  dm10010: dm10010-ideal      # DM-J10010-2EC: J1, J2, J3
+  dm4310: dm4310-ideal        # DM-J4310-2EC, 24 V version: J4 and the wrists
+
+joints:
+  - {match: "base_*", motor: dm10010, reduction: 1.0, kp: 100.0, kd: 5.0}                 # J1
+  - {match: "*1_*2", motor: dm10010, reduction: 4.285714285714286, kp: 200.0, kd: 20.0}    # J2, belt 60/14
+  - {match: "*2_*3", motor: dm10010, reduction: 4.285714285714286, kp: 200.0, kd: 20.0}    # J3, belt 60/14
+  - {match: "*3_*4", motor: dm4310, reduction: 1.0, kp: 10.0, kd: 0.5}                     # leg J4
+  - {match: "*3_gripper_*", motor: dm4310, reduction: 1.0, kp: 10.0, kd: 0.5}              # arm J4 (wrist)
+
+# Wheels: OID-MINI-CAN with a hub motor, velocity mode. Its response model (5.2): the command
+# arrives `delay` s late, the drive ramps to it at `accel`, and a velocity loop with gain `kd`
+# (N*m*s/rad) follows the ramp, its torque kept to `torque_limit`. Placeholder values (dynamic
+# model deck p.99; the limit is the URDF's effort) until the wheels are fitted on the robot.
+wheels:
+  match: "*_wheel"
+  delay: 0.08          # s
+  accel: 20.0          # rad/s^2, the bring-up's wheel_accel
+  kd: 1.0              # N*m*s/rad
+  torque_limit: 2.5    # N*m
+
+# Joints no command reaches (not wired, or no controller) and every joint while the motor model
+# node has no commands: zero torque, this damping (N*m*s/rad), like mit_controller's timeout.
+damping: 1.0
+
+# The robot's control loop, in 5 ms physics steps: the motor model node applies a steps-clock
+# policy's command this many steps after the step it was computed on (6.1). Measured on the bench,
+# about 20 ms from a state being measured to the command made from it acting (docs/ARCHITECTURE.md
+# 12, 2026-11-20): the state the stack reads is the drive's reply to the previous cycle's frame,
+# and the command goes out with the next cycle's. The motors' own delay belongs in their packages.
+policy_delay_steps: 4

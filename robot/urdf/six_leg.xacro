@@ -1,0 +1,844 @@
+<?xml version="1.0" ?>
+<robot name="six_leg" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+<xacro:include filename="$(find six_leg_description)/urdf/materials.xacro" />
+<!-- The 48->24 V DC-DC of each limb's 4310 (ARCHITECTURE 5.6), on the link between J3 and J4:
+     129 g weighed (2026-11-26). Where it sits on the link isn't decided: for now its mass is at the
+     link's centre of mass (centre of mass and inertia unchanged). Masses written as ${...} are
+     added by hand on top of the CAD export; the simulations write them over test04's
+     (sim_isaaclab robot_config.urdf_added_masses). A new export with the module drawn ends this. -->
+<xacro:property name="dcdc_mass" value="0.129"/>
+<link name="base_link">
+  <inertial>
+    <origin rpy="0 0 0" xyz="0.0037827750240433276 5.139123471454946e-06 6.406536190998179e-06"/>
+    <mass value="33.45104663192594"/>
+    <inertia ixx="1.43711" ixy="-4e-06" ixz="0.000111" iyy="1.155938" iyz="-0.002425" izz="2.401816"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="0 0 0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/base_link.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="0 0 0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/base_link.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="leg_lf_1_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="0.022970852279053044 0.08319855455529174 -0.004036403649878177"/>
+    <mass value="4.672257929172931"/>
+    <inertia ixx="0.038282" ixy="-0.005249" ixz="-0.000435" iyy="0.021411" iyz="-0.001569" izz="0.031516"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="-0.12 -0.301088 -0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_lf_1_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="-0.12 -0.301088 -0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_lf_1_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="leg_lf_2_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="0.023477787797993838 0.08494411746735187 -0.0005403986271310397"/>
+    <mass value="3.3244772722947893"/>
+    <inertia ixx="0.021028" ixy="-0.003259" ixz="-0.000274" iyy="0.008392" iyz="-0.000755" izz="0.022693"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="-0.187246 -0.521038 -0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_lf_2_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="-0.187246 -0.521038 -0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_lf_2_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="leg_lf_3_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="0.024937829971468428 0.05984677822405815 -0.0002514687296580614"/>
+    <mass value="${1.1434975233695477 + dcdc_mass}"/>
+    <inertia ixx="0.004865" ixy="-0.000686" ixz="6e-06" iyy="0.001148" iyz="2.7e-05" izz="0.005246"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="-0.251567 -0.731425 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_lf_3_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="-0.251567 -0.731425 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_lf_3_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="leg_lf_4_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="0.01481632499415969 0.048463791026289504 0.00020933609328966675"/>
+    <mass value="0.6561181238493601"/>
+    <inertia ixx="0.000872" ixy="-5.1e-05" ixz="-1e-06" iyy="0.00072" iyz="-4e-06" izz="0.001304"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="-0.294985 -0.873436 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_lf_4_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="-0.294985 -0.873436 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_lf_4_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="wheel_lf_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="0.00018285605707368813 -0.0001713299948230551 -5.1956823057253134e-08"/>
+    <mass value="1.4000003196040947"/>
+    <inertia ixx="0.001658" ixy="-0.000144" ixz="0.0" iyy="0.001198" iyz="-0.0" izz="0.001163"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="-0.323637 -0.967154 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/wheel_lf_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="-0.323637 -0.967154 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/wheel_lf_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="leg_lr_1_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="-0.057265469385712864 0.06457773535389871 -0.004036409833327308"/>
+    <mass value="4.672257910440383"/>
+    <inertia ixx="0.03121" ixy="0.009841" ixz="0.001079" iyy="0.028482" iyz="-0.001219" izz="0.031516"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="0.2 -0.283334 -0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_lr_1_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="0.2 -0.283334 -0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_lr_1_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="leg_lr_2_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="-0.058490684043022656 0.06597943145911106 -0.0005336952337198258"/>
+    <mass value="3.323248060044459"/>
+    <inertia ixx="0.015145" ixy="0.007098" ixz="0.000495" iyy="0.01431" iyz="-0.000653" izz="0.022691"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="0.347841 -0.459524 -0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_lr_2_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="0.347841 -0.459524 -0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_lr_2_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="leg_lr_3_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="-0.03660844862278251 0.05350735018298658 -0.0002516707043241343"/>
+    <mass value="${1.1434900449302519 + dcdc_mass}"/>
+    <inertia ixx="0.002878" ixy="0.001977" ixz="-1.9e-05" iyy="0.003135" iyz="2e-05" izz="0.005246"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="0.489254 -0.628054 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_lr_3_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="0.489254 -0.628054 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_lr_3_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="leg_lr_4_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="-0.03257562734600694 0.03882151458794103 0.000209365068019618"/>
+    <mass value="0.656118187762837"/>
+    <inertia ixx="0.000812" ixy="9e-05" ixz="3e-06" iyy="0.00078" iyz="-3e-06" izz="0.001304"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="0.584708 -0.741811 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_lr_4_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="0.584708 -0.741811 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_lr_4_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="wheel_lr_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="0.0002436973105822693 6.032588140092443e-05 -3.2276607697667715e-08"/>
+    <mass value="1.399999997821341"/>
+    <inertia ixx="0.001466" ixy="0.000269" ixz="0.0" iyy="0.00139" iyz="-0.0" izz="0.001163"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="0.647702 -0.816883 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/wheel_lr_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="0.647702 -0.816883 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/wheel_lr_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="leg_rf_1_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="0.02748041024030637 -0.08181985280929543 -0.00403640558006989"/>
+    <mass value="4.672258189170299"/>
+    <inertia ixx="0.037873" ixy="0.005855" ixz="-0.000517" iyy="0.021819" iyz="0.001544" izz="0.031516"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="-0.12 0.301088 -0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_rf_1_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="-0.12 0.301088 -0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_rf_1_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="leg_rf_2_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="0.02789746957932185 -0.083526682312964 -0.0005556782873504852"/>
+    <mass value="3.326748716807498"/>
+    <inertia ixx="0.02007" ixy="0.004746" ixz="-0.000291" iyy="0.009413" iyz="0.000769" izz="0.022732"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="-0.187246 0.521038 -0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_rf_2_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="-0.187246 0.521038 -0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_rf_2_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="leg_rf_3_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="0.012792030846982938 -0.06356009337167279 -0.0002514655500755086"/>
+    <mass value="${1.143497525539403 + dcdc_mass}"/>
+    <inertia ixx="0.004339" ixy="0.001466" ixz="1e-05" iyy="0.001674" iyz="-2.6e-05" izz="0.005246"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="-0.251567 0.731425 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_rf_3_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="-0.251567 0.731425 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_rf_3_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="leg_rf_4_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="0.014816320952697692 -0.04846377780690636 0.00020933609326203548"/>
+    <mass value="0.6561181238493458"/>
+    <inertia ixx="0.000872" ixy="5.1e-05" ixz="-1e-06" iyy="0.00072" iyz="4e-06" izz="0.001304"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="-0.294985 0.873436 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_rf_4_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="-0.294985 0.873436 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_rf_4_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="wheel_rf_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="-0.00024754117898240224 3.9744262187446644e-05 -5.441591525823242e-08"/>
+    <mass value="1.4000003219499326"/>
+    <inertia ixx="0.001648" ixy="0.000159" ixz="0.0" iyy="0.001209" iyz="0.0" izz="0.001163"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="-0.323637 0.967154 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/wheel_rf_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="-0.323637 0.967154 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/wheel_rf_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="leg_rr_1_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="-0.05365311096154962 -0.06760886405579636 -0.004036404948176555"/>
+    <mass value="4.672257754306701"/>
+    <inertia ixx="0.03193" ixy="-0.009714" ixz="0.001013" iyy="0.027762" iyz="0.001274" izz="0.031516"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="0.2 0.283334 -0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_rr_1_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="0.2 0.283334 -0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_rr_1_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="leg_rr_2_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="-0.05495754551140253 -0.06907366631545481 -0.0004846305567389177"/>
+    <mass value="3.3213390239275125"/>
+    <inertia ixx="0.016751" ixy="-0.00674" ixz="0.000439" iyy="0.012463" iyz="0.000596" izz="0.022579"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="0.347841 0.459524 -0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_rr_2_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="0.347841 0.459524 -0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_rr_2_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="leg_rr_3_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="-0.04619075505956077 -0.045290859505877634 -0.00025719431461839555"/>
+    <mass value="${1.1454515067069986 + dcdc_mass}"/>
+    <inertia ixx="0.003806" ixy="-0.001819" ixz="-1.6e-05" iyy="0.002224" iyz="-2.2e-05" izz="0.005263"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="0.489254 0.628054 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_rr_3_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="0.489254 0.628054 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_rr_3_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="leg_rr_4_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="-0.032575627346069 -0.03882151458788641 0.000209365068561319"/>
+    <mass value="0.6561181877628692"/>
+    <inertia ixx="0.000812" ixy="-9e-05" ixz="3e-06" iyy="0.00078" iyz="3e-06" izz="0.001304"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="0.584708 0.741811 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_rr_4_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="0.584708 0.741811 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/leg_rr_4_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="wheel_rr_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="-0.0001010635328057008 0.0002289723467348015 -2.2681908831145846e-08"/>
+    <mass value="1.4000004003489979"/>
+    <inertia ixx="0.001484" ixy="-0.000265" ixz="-0.0" iyy="0.001372" iyz="0.0" izz="0.001163"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="0.647702 0.816883 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/wheel_rr_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="0.647702 0.816883 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/wheel_rr_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="arm_l_1_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="0.07719919411998816 0.03859995067599298 -0.004036406073210703"/>
+    <mass value="4.672257943775366"/>
+    <inertia ixx="0.023744" ixy="-0.007841" ixz="-0.001457" iyy="0.035948" iyz="-0.000726" izz="0.031516"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="-0.29 -0.169854 -0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/arm_l_1_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="-0.29 -0.169854 -0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/arm_l_1_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="arm_l_2_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="0.10048849478559196 0.04712241850763088 -0.0002764794175858418"/>
+    <mass value="3.811921006200547"/>
+    <inertia ixx="0.013083" ixy="-0.009214" ixz="-0.000554" iyy="0.028024" iyz="-0.000331" izz="0.035119"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="-0.498451 -0.267056 -0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/arm_l_2_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="-0.498451 -0.267056 -0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/arm_l_2_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="arm_l_3_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="0.09139402743260938 0.0422344423254285 0.00831138003074371"/>
+    <mass value="${1.103543546556816 + dcdc_mass}"/>
+    <inertia ixx="0.005911" ixy="-0.002627" ixz="-0.000195" iyy="0.010366" iyz="-9.4e-05" izz="0.0145"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="-0.697838 -0.360032 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/arm_l_3_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="-0.697838 -0.360032 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/arm_l_3_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="gripper_l_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="0.023085713008521025 0.010664640109811996 3.027894302861757e-07"/>
+    <mass value="1.8708915532056174"/>
+    <inertia ixx="0.003832" ixy="-0.001043" ixz="0.0" iyy="0.005572" iyz="-0.0" izz="0.007773"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="-0.924415 -0.465687 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/gripper_l_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="-0.924415 -0.465687 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/gripper_l_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="arm_r_1_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="0.07919209007739497 -0.03432617275834493 -0.004036403771210882"/>
+    <mass value="4.672258012374532"/>
+    <inertia ixx="0.023184" ixy="0.007371" ixz="-0.001493" iyy="0.036508" iyz="0.000649" izz="0.031516"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="-0.29 0.169854 -0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/arm_r_1_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="-0.29 0.169854 -0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/arm_r_1_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="arm_r_2_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="0.1007047591314646 -0.04661168533907334 -0.0003518851283856118"/>
+    <mass value="3.8159999385684795"/>
+    <inertia ixx="0.012997" ixy="0.009167" ixz="-0.000627" iyy="0.028325" iyz="0.000363" izz="0.035305"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="-0.498451 0.267056 -0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/arm_r_2_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="-0.498451 0.267056 -0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/arm_r_2_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="arm_r_3_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="0.09110054731770167 -0.04286378329327206 0.008311388531259286"/>
+    <mass value="${1.1035436973516533 + dcdc_mass}"/>
+    <inertia ixx="0.005938" ixy="0.00265" ixz="-0.000197" iyy="0.010339" iyz="8.8e-05" izz="0.0145"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="-0.697838 0.360032 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/arm_r_3_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="-0.697838 0.360032 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/arm_r_3_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<link name="gripper_r_1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="0.0230092609658884 -0.010828591350694972 3.0514151729533084e-07"/>
+    <mass value="1.8708914765938947"/>
+    <inertia ixx="0.003826" ixy="0.001038" ixz="0.0" iyy="0.005578" iyz="-0.0" izz="0.007773"/>
+  </inertial>
+  <visual>
+    <origin rpy="0 0 0" xyz="-0.924415 0.465687 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/gripper_r_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="silver"/>
+  </visual>
+  <collision>
+    <origin rpy="0 0 0" xyz="-0.924415 0.465687 0.0"/>
+    <geometry>
+      <mesh filename="package://six_leg_description/meshes/gripper_r_1.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+  </collision>
+</link>
+
+<joint name="base_leg_lf" type="revolute">
+  <origin rpy="0 0 0" xyz="0.12 0.301088 0.0"/>
+  <parent link="base_link"/>
+  <child link="leg_lf_1_1"/>
+  <axis xyz="0.0 0.0 1.0"/>
+  <limit effort="40" lower="-0.785398" upper="0.785398" velocity="10.472"/>
+</joint>
+
+<joint name="leg_lf1_lf2" type="revolute">
+  <origin rpy="0 0 0" xyz="0.067246 0.21995 0.0"/>
+  <parent link="leg_lf_1_1"/>
+  <child link="leg_lf_2_1"/>
+  <axis xyz="0.956305 -0.292372 0.0"/>
+  <limit effort="166.2857" lower="-1.919862" upper="1.919862" velocity="2.4435"/>
+</joint>
+
+<joint name="leg_lf2_lf3" type="revolute">
+  <origin rpy="0 0 0" xyz="0.064321 0.210387 -0.0"/>
+  <parent link="leg_lf_2_1"/>
+  <child link="leg_lf_3_1"/>
+  <axis xyz="0.956305 -0.292372 0.0"/>
+  <limit effort="166.2857" lower="-1.919862" upper="1.919862" velocity="2.4435"/>
+</joint>
+
+<joint name="leg_lf3_lf4" type="revolute">
+  <origin rpy="0 0 0" xyz="0.043418 0.142011 0.0"/>
+  <parent link="leg_lf_3_1"/>
+  <child link="leg_lf_4_1"/>
+  <axis xyz="-0.292372 -0.956305 0.0"/>
+  <limit effort="3" lower="-3.141593" upper="3.141593" velocity="12.5664"/>
+</joint>
+
+<joint name="leg_lf_wheel" type="continuous">
+  <origin rpy="0 0 0" xyz="0.028652 0.093718 0.0"/>
+  <parent link="leg_lf_4_1"/>
+  <child link="wheel_lf_1"/>
+  <axis xyz="0.956305 -0.292372 0.0"/>
+  <limit effort="2.5" velocity="105.8201"/>
+</joint>
+
+<joint name="base_leg_lr" type="revolute">
+  <origin rpy="0 0 0" xyz="-0.2 0.283334 0.0"/>
+  <parent link="base_link"/>
+  <child link="leg_lr_1_1"/>
+  <axis xyz="0.0 0.0 1.0"/>
+  <limit effort="40" lower="-1.047198" upper="1.047198" velocity="10.472"/>
+</joint>
+
+<joint name="leg_lr1_lr2" type="revolute">
+  <origin rpy="0 0 0" xyz="-0.147841 0.17619 0.0"/>
+  <parent link="leg_lr_1_1"/>
+  <child link="leg_lr_2_1"/>
+  <axis xyz="0.766044 0.642788 0.0"/>
+  <limit effort="166.2857" lower="-1.919862" upper="1.919862" velocity="2.4435"/>
+</joint>
+
+<joint name="leg_lr2_lr3" type="revolute">
+  <origin rpy="0 0 0" xyz="-0.141413 0.16853 -0.0"/>
+  <parent link="leg_lr_2_1"/>
+  <child link="leg_lr_3_1"/>
+  <axis xyz="0.766044 0.642788 0.0"/>
+  <limit effort="166.2857" lower="-1.919862" upper="1.919862" velocity="2.4435"/>
+</joint>
+
+<joint name="leg_lr3_lr4" type="revolute">
+  <origin rpy="0 0 0" xyz="-0.095454 0.113757 0.0"/>
+  <parent link="leg_lr_3_1"/>
+  <child link="leg_lr_4_1"/>
+  <axis xyz="0.642788 -0.766044 -0.0"/>
+  <limit effort="3" lower="-3.141593" upper="3.141593" velocity="12.5664"/>
+</joint>
+
+<joint name="leg_lr_wheel" type="continuous">
+  <origin rpy="0 0 0" xyz="-0.062994 0.075072 0.0"/>
+  <parent link="leg_lr_4_1"/>
+  <child link="wheel_lr_1"/>
+  <axis xyz="0.766044 0.642788 0.0"/>
+  <limit effort="2.5" velocity="105.8201"/>
+</joint>
+
+<joint name="base_leg_rf" type="revolute">
+  <origin rpy="0 0 0" xyz="0.12 -0.301088 0.0"/>
+  <parent link="base_link"/>
+  <child link="leg_rf_1_1"/>
+  <axis xyz="0.0 0.0 1.0"/>
+  <limit effort="40" lower="-0.785398" upper="0.785398" velocity="10.472"/>
+</joint>
+
+<joint name="leg_rf1_rf2" type="revolute">
+  <origin rpy="0 0 0" xyz="0.067246 -0.21995 0.0"/>
+  <parent link="leg_rf_1_1"/>
+  <child link="leg_rf_2_1"/>
+  <axis xyz="-0.956305 -0.292372 0.0"/>
+  <limit effort="166.2857" lower="-1.919862" upper="1.919862" velocity="2.4435"/>
+</joint>
+
+<joint name="leg_rf2_rf3" type="revolute">
+  <origin rpy="0 0 0" xyz="0.064321 -0.210387 -0.0"/>
+  <parent link="leg_rf_2_1"/>
+  <child link="leg_rf_3_1"/>
+  <axis xyz="-0.956305 -0.292372 -0.0"/>
+  <limit effort="166.2857" lower="-1.919862" upper="1.919862" velocity="2.4435"/>
+</joint>
+
+<joint name="leg_rf3_rf4" type="revolute">
+  <origin rpy="0 0 0" xyz="0.043418 -0.142011 0.0"/>
+  <parent link="leg_rf_3_1"/>
+  <child link="leg_rf_4_1"/>
+  <axis xyz="-0.292372 0.956305 0.0"/>
+  <limit effort="3" lower="-3.141593" upper="3.141593" velocity="12.5664"/>
+</joint>
+
+<joint name="leg_rf_wheel" type="continuous">
+  <origin rpy="0 0 0" xyz="0.028652 -0.093718 0.0"/>
+  <parent link="leg_rf_4_1"/>
+  <child link="wheel_rf_1"/>
+  <axis xyz="-0.956305 -0.292372 -0.0"/>
+  <limit effort="2.5" velocity="105.8201"/>
+</joint>
+
+<joint name="base_leg_rr" type="revolute">
+  <origin rpy="0 0 0" xyz="-0.2 -0.283334 0.0"/>
+  <parent link="base_link"/>
+  <child link="leg_rr_1_1"/>
+  <axis xyz="0.0 0.0 1.0"/>
+  <limit effort="40" lower="-1.047198" upper="1.047198" velocity="10.472"/>
+</joint>
+
+<joint name="leg_rr1_rr2" type="revolute">
+  <origin rpy="0 0 0" xyz="-0.147841 -0.17619 0.0"/>
+  <parent link="leg_rr_1_1"/>
+  <child link="leg_rr_2_1"/>
+  <axis xyz="-0.766044 0.642788 0.0"/>
+  <limit effort="166.2857" lower="-1.919862" upper="1.919862" velocity="2.4435"/>
+</joint>
+
+<joint name="leg_rr2_rr3" type="revolute">
+  <origin rpy="0 0 0" xyz="-0.141413 -0.16853 -0.0"/>
+  <parent link="leg_rr_2_1"/>
+  <child link="leg_rr_3_1"/>
+  <axis xyz="-0.766044 0.642788 -0.0"/>
+  <limit effort="166.2857" lower="-1.919862" upper="1.919862" velocity="2.4435"/>
+</joint>
+
+<joint name="leg_rr3_rr4" type="revolute">
+  <origin rpy="0 0 0" xyz="-0.095454 -0.113757 0.0"/>
+  <parent link="leg_rr_3_1"/>
+  <child link="leg_rr_4_1"/>
+  <axis xyz="0.642788 0.766044 -0.0"/>
+  <limit effort="3" lower="-3.141593" upper="3.141593" velocity="12.5664"/>
+</joint>
+
+<joint name="leg_rr_wheel" type="continuous">
+  <origin rpy="0 0 0" xyz="-0.062994 -0.075072 0.0"/>
+  <parent link="leg_rr_4_1"/>
+  <child link="wheel_rr_1"/>
+  <axis xyz="-0.766044 0.642788 -0.0"/>
+  <limit effort="2.5" velocity="105.8201"/>
+</joint>
+
+<joint name="base_arm_l" type="revolute">
+  <origin rpy="0 0 0" xyz="0.29 0.169854 0.0"/>
+  <parent link="base_link"/>
+  <child link="arm_l_1_1"/>
+  <axis xyz="0.0 0.0 1.0"/>
+  <limit effort="40" lower="-1.047198" upper="1.047198" velocity="10.472"/>
+</joint>
+
+<joint name="arm_l1_l2" type="revolute">
+  <origin rpy="0 0 0" xyz="0.208451 0.097202 0.0"/>
+  <parent link="arm_l_1_1"/>
+  <child link="arm_l_2_1"/>
+  <axis xyz="0.422618 -0.906308 0.0"/>
+  <limit effort="166.2857" lower="-1.919862" upper="1.919862" velocity="2.4435"/>
+</joint>
+
+<joint name="arm_l2_l3" type="revolute">
+  <origin rpy="0 0 0" xyz="0.199387 0.092976 -0.0"/>
+  <parent link="arm_l_2_1"/>
+  <child link="arm_l_3_1"/>
+  <axis xyz="0.422618 -0.906308 0.0"/>
+  <limit effort="166.2857" lower="-1.919862" upper="1.919862" velocity="2.4435"/>
+</joint>
+
+<joint name="arm_l3_gripper_l" type="revolute">
+  <origin rpy="0 0 0" xyz="0.226577 0.105655 0.0"/>
+  <parent link="arm_l_3_1"/>
+  <child link="gripper_l_1"/>
+  <axis xyz="0.422618 -0.906308 -0.0"/>
+  <limit effort="3" lower="-3.141593" upper="1.919862" velocity="12.5664"/>
+</joint>
+
+<joint name="base_arm_r" type="revolute">
+  <origin rpy="0 0 0" xyz="0.29 -0.169854 0.0"/>
+  <parent link="base_link"/>
+  <child link="arm_r_1_1"/>
+  <axis xyz="0.0 0.0 1.0"/>
+  <limit effort="40" lower="-1.047198" upper="1.047198" velocity="10.472"/>
+</joint>
+
+<joint name="arm_r1_r2" type="revolute">
+  <origin rpy="0 0 0" xyz="0.208451 -0.097202 0.0"/>
+  <parent link="arm_r_1_1"/>
+  <child link="arm_r_2_1"/>
+  <axis xyz="-0.422618 -0.906308 0.0"/>
+  <limit effort="166.2857" lower="-1.919862" upper="1.919862" velocity="2.4435"/>
+</joint>
+
+<joint name="arm_r2_r3" type="revolute">
+  <origin rpy="0 0 0" xyz="0.199387 -0.092976 -0.0"/>
+  <parent link="arm_r_2_1"/>
+  <child link="arm_r_3_1"/>
+  <axis xyz="-0.422618 -0.906308 0.0"/>
+  <limit effort="166.2857" lower="-1.919862" upper="1.919862" velocity="2.4435"/>
+</joint>
+
+<joint name="arm_r3_gripper_r" type="revolute">
+  <origin rpy="0 0 0" xyz="0.226577 -0.105655 0.0"/>
+  <parent link="arm_r_3_1"/>
+  <child link="gripper_r_1"/>
+  <axis xyz="-0.422618 -0.906308 0.0"/>
+  <limit effort="3" lower="-3.141593" upper="1.919862" velocity="12.5664"/>
+</joint>
+
+</robot>

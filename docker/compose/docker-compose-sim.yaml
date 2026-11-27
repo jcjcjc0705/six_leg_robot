@@ -1,0 +1,39 @@
+# The Isaac Sim copy of the robot stack, for docker/scripts/sim.sh (the desktop, when the robot
+# runs on another machine) and both.sh (both on this machine): the same bring-up on Isaac Sim,
+# under /sim, with the same joints and launch arguments as robot (docker/robot.env). Its
+# commands come from its own command source (`ros2 run six_leg_control experiment`); or, with MIRROR=true,
+# mirror_commands copies every command sent to robot's controllers to its own
+# (/sim/mit_controller_<limb>/commands, ...), so one feature program drives both
+# (docs/ARCHITECTURE.md 5.7). SIM_HARDWARE=mock puts mock hardware in place of Isaac Sim.
+name: six_leg_robot
+
+services:
+  sim:
+    image: six_leg_robot:local
+    container_name: six_leg_sim
+    labels:
+      - six_leg.mode=${SIX_LEG_MODE:-manual}   # which script started it (see utils.sh)
+
+    network_mode: host
+    ipc: host
+    volumes:
+      - ../../actuator_model/models:/models:ro     # motor model packages (motor_model_node)
+
+    environment:
+      - ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-1}
+      - SIX_LEG_NAMESPACE=/sim       # this stack's namespace, for devices and joint_tui in its shell
+      - ROS_STATIC_PEERS=${ROS_STATIC_PEERS:-}
+      # Isaac Sim runs on the host as a normal user and this container as root: Fast DDS shared
+      # memory doesn't carry data between them. UDP only on this side is enough; Isaac keeps its
+      # defaults.
+      - FASTDDS_BUILTIN_TRANSPORTS=UDPv4
+
+    command: >
+      ros2 launch six_leg_bringup bringup.launch.py
+      hardware:=${SIM_HARDWARE:-isaac} namespace:=sim mirror:=${MIRROR:-false}
+      joints:=${JOINTS:-all}
+      foxglove_port:=${SIM_FOXGLOVE_PORT:-9091}
+      ${LAUNCH_ARGS:-}
+
+    stop_signal: SIGINT
+    stop_grace_period: 20s

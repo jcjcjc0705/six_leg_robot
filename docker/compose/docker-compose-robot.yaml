@@ -1,0 +1,50 @@
+# The robot stack: robot_state_publisher, ros2_control_node and the controllers, on the real
+# hardware, mock hardware or Isaac Sim (HARDWARE). Started by docker/scripts/robot.sh, mock.sh,
+# isaac.sh and both.sh; the wired joints and extra launch arguments come from docker/robot.env.
+name: six_leg_robot
+
+services:
+  robot:
+    build:
+      context: ../..
+      dockerfile: robot_image/Dockerfile
+    image: six_leg_robot:local
+    container_name: six_leg_robot
+    labels:
+      - six_leg.mode=${SIX_LEG_MODE:-manual}   # which script started it (see utils.sh)
+
+    network_mode: host
+    ipc: host
+    privileged: true            # the USB2CAN adapters under /dev
+    cap_add: [SYS_NICE]         # real-time priority for controller_manager
+    ulimits:
+      rtprio: 99
+      memlock: -1
+    volumes:
+      - /dev:/dev
+      - ../../actuator_model/models:/models:ro     # motor model packages, for the Isaac backend
+
+    environment:
+      - ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-1}
+      - SIX_LEG_NAMESPACE=/          # this stack's namespace, for devices and joint_tui in its shell
+      # Other machines to reach directly when multicast discovery doesn't get through (Wi-Fi,
+      # campus networks): their IPs, ;-separated. Set in docker/robot.env.
+      - ROS_STATIC_PEERS=${ROS_STATIC_PEERS:-}
+      # DDS transports. isaac.sh sets UDPv4: Isaac Sim runs on the host as a normal user and
+      # Fast DDS shared memory doesn't carry data between it and this container (root). UDP
+      # only on this side is enough; Isaac keeps its defaults.
+      - FASTDDS_BUILTIN_TRANSPORTS=${FASTDDS_BUILTIN_TRANSPORTS:-DEFAULT}
+
+    command: >
+      ros2 launch six_leg_bringup bringup.launch.py
+      hardware:=${HARDWARE:-real}
+      joints:=${JOINTS:-all}
+      devices:=${DEVICES:-auto}
+      foxglove_port:=${FOXGLOVE_PORT:-9090}
+      ${LAUNCH_ARGS:-}
+
+    # SIGINT runs the normal shutdown, which disables the motors. With the default SIGTERM a
+    # stop that runs out of time ends in SIGKILL, and DM motors with TIMEOUT 0 keep their last
+    # command.
+    stop_signal: SIGINT
+    stop_grace_period: 20s

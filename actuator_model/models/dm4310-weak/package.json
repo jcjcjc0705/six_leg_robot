@@ -1,0 +1,27 @@
+{
+    "format": 1,
+    "actuator": "dm4310",
+    "kind": "ideal",
+    "arguments": {
+        "torque_limit": 2.0999999999999996,
+        "knee_speed": 8.799,
+        "no_load_speed": 14.629999999999997,
+        "static_friction": 0.2025,
+        "coulomb_friction": 0.05625,
+        "viscous_friction": 0.0106875,
+        "stribeck_speed": 1.0,
+        "friction_speed": 1.0
+    },
+    "rotor_inertia": 0.0025,
+    "within_step": 1.0,
+    "armature_at_nominal_gains": 0.015416666666666667,
+    "nominal_kp": 100.0,
+    "nominal_kd": 5.0,
+    "dt": 0.005,
+    "torque_limit": 2.0999999999999996,
+    "created": "2026-11-25 14:30:37",
+    "source": "hypothesis",
+    "hypothesis": "weak",
+    "description": "30 % less torque and speed, 1.5 x the bench friction",
+    "held_out": true
+}

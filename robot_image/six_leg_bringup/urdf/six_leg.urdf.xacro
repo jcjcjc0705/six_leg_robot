@@ -1,0 +1,187 @@
+<?xml version="1.0"?>
+<!--
+  six_leg with its hardware. Kinematics come from six_leg_description (robot/); this file only
+  says which motor drives which joint, on which bus (docs/ARCHITECTURE.md 5.6).
+
+  One CAN bus (one DAMIAO USB2CAN) per limb. On every bus: DM CAN IDs 1-4 = J1-J4, Master IDs
+  0xL1-0xL4 (L = limb number), end device 5 (wheel or gripper; the gripper reports on 0x0A).
+
+  Args:
+    hardware   real (plugins), mock (mock_components/GenericSystem) or isaac (Isaac Sim, see sim_isaac/)
+    joints     "all", or a comma-separated list of the joints that are actually wired. Only
+               those get a hardware entry, and a limb with none of its joints wired is left
+               out. For a bench or a partly assembled robot, e.g.
+               joints:=leg_lf1_lf2,leg_lf2_lf3,leg_lf_wheel
+               The grippers (arm_l_gripper, arm_r_gripper) aren't in the URDF's kinematics, so
+               only real and mock hardware have them, not the simulators.
+    port_<limb>  the limb's USB2CAN: /dev/six_leg/can_<limb>, the name
+               robot_image/hardware/udev/usb_names.py gives it on each machine (by the adapter's
+               serial number, or its USB port when two share one). Which adapter is on which limb
+               is recorded there, per machine (<host>.json).
+    imu        real hardware: whether the CMP10A IMU is wired (true/false; the bring-up decides
+               from imu:= and devices:=, six_leg_devices.py)
+    port_imu   its serial port: the name robot_image/hardware/udev/usb_names.py gives it
+    imu_axes   how it sits: the IMU axis along base_link's x, y and z ("x y z" = aligned)
+    lidar_<up|down>_xyz, _rpy  where each T-mini Plus sits on base_link (its frame lidar_up / lidar_down,
+               which its /<name>/scan uses): the centre of the rotating head, x forward along the LiDAR's
+               zero direction. Placeholders until measured on the assembled robot; the lower one is mounted
+               upside down.
+-->
+<robot name="six_leg" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="hardware" default="real"/>
+  <xacro:arg name="joints" default="all"/>
+  <xacro:arg name="port_lf" default="/dev/six_leg/can_lf"/>
+  <xacro:arg name="port_lr" default="/dev/six_leg/can_lr"/>
+  <xacro:arg name="port_rf" default="/dev/six_leg/can_rf"/>
+  <xacro:arg name="port_rr" default="/dev/six_leg/can_rr"/>
+  <xacro:arg name="port_arm_l" default="/dev/six_leg/can_arm_l"/>
+  <xacro:arg name="port_arm_r" default="/dev/six_leg/can_arm_r"/>
+  <xacro:arg name="wheel_max_velocity" default="30.0"/>   <!-- rad/s; rated ~105.8 at 36 V -->
+  <xacro:arg name="wheel_accel" default="20.0"/>          <!-- rad/s^2 -->
+  <xacro:arg name="wheel_decel" default="20.0"/>
+  <xacro:arg name="gripper_speed" default="20.0"/>        <!-- rad/s of the gripper motor, 0.1-42 -->
+  <xacro:arg name="imu" default="true"/>
+  <xacro:arg name="port_imu" default="/dev/six_leg/imu"/>
+  <xacro:arg name="imu_axes" default="x y z"/>
+  <xacro:arg name="lidar_up_xyz" default="0 0 0.10"/>
+  <xacro:arg name="lidar_up_rpy" default="0 0 0"/>
+  <xacro:arg name="lidar_down_xyz" default="0 0 -0.10"/>
+  <xacro:arg name="lidar_down_rpy" default="3.14159265 0 0"/>
+
+  <xacro:property name="hardware" value="$(arg hardware)"/>
+  <xacro:property name="all" value="${'$(arg joints)' == 'all'}"/>
+  <xacro:property name="present" value="${'$(arg joints)'.split(',')}"/>
+
+  <xacro:include filename="$(find six_leg_description)/urdf/six_leg.xacro"/>
+  <xacro:include filename="$(find damiao_hardware)/urdf/damiao.xacro"/>
+  <xacro:include filename="$(find oid_wheel_hardware)/urdf/oid_wheel.xacro"/>
+  <xacro:include filename="$(find wheeltec_gripper_hardware)/urdf/wheeltec_gripper.xacro"/>
+  <xacro:include filename="$(find cmp10a_imu_hardware)/urdf/cmp10a_imu.xacro"/>
+  <xacro:include filename="$(find isaac_sim_hardware)/urdf/isaac_sim.xacro"/>   <!-- hardware:=isaac -->
+
+  <!-- One DM joint: CAN ID n, Master ID 0xLn, plus its mounting (direction/zero) as a
+       SimpleTransmission. reduction -1 flips the direction; offset is the joint angle at the
+       motor's zero. Both still to be measured on the assembled robot (ARCHITECTURE 9). -->
+  <xacro:macro name="dm" params="name n L reduction:=1.0 offset:=0.0">
+    <xacro:if value="${all or name in present}">
+      <xacro:damiao_joint name="${name}" can_id="${n}" master_id="${'0x%X' % (int(L) * 16 + int(n))}"/>
+      <transmission name="${name}_transmission">
+        <plugin>transmission_interface/SimpleTransmission</plugin>
+        <actuator name="${name}_motor" role="actuator1"/>
+        <joint name="${name}" role="joint1">
+          <mechanical_reduction>${reduction}</mechanical_reduction>
+          <offset>${offset}</offset>
+        </joint>
+      </transmission>
+    </xacro:if>
+  </xacro:macro>
+
+  <!-- The DM motors of one limb: J1-J3 DM-J10010-2EC, J4 DM-J4310-2EC. Every DM's current loop
+       runs at I_BW 2000 (docs/ARCHITECTURE.md 5.6): the simulation's motor inertias are measured
+       at it. A motor that has another value gets 2000 in RAM for the run, with a warning. -->
+  <xacro:macro name="dm_limb" params="limb L port j1 j2 j3 j4:=''">
+    <xacro:if value="${all or j1 in present or j2 in present or j3 in present or j4 in present}">
+      <ros2_control name="dm_${limb}" type="system">
+        <xacro:damiao_hardware hardware="${hardware}" transport="dm_usb2can/Usb2Can" port="${port}"
+                               current_loop_bandwidth="2000"/>
+        <xacro:dm name="${j1}" n="1" L="${L}"/>
+        <xacro:dm name="${j2}" n="2" L="${L}"/>
+        <xacro:dm name="${j3}" n="3" L="${L}"/>
+        <xacro:if value="${j4 != ''}">
+          <xacro:dm name="${j4}" n="4" L="${L}"/>
+        </xacro:if>
+      </ros2_control>
+    </xacro:if>
+  </xacro:macro>
+
+  <!-- The wheel of one leg: OID-MINI-CAN at CAN ID 5, same bus as the leg's DM motors. -->
+  <xacro:macro name="wheel_limb" params="limb port name">
+    <xacro:if value="${all or name in present}">
+      <ros2_control name="wheel_${limb}" type="system">
+        <xacro:oid_wheel_hardware hardware="${hardware}" transport="dm_usb2can/Usb2Can" port="${port}"/>
+        <xacro:oid_wheel_joint name="${name}" can_id="5"
+                               max_velocity="$(arg wheel_max_velocity)"
+                               accel="$(arg wheel_accel)" decel="$(arg wheel_decel)"
+                               effort_limit="2.5"/>   <!-- N*m, OID-MINI-CAN rated; used by simulators -->
+      </ros2_control>
+    </xacro:if>
+  </xacro:macro>
+
+  <!-- The gripper of one arm: WHEELTEC MS42DC at address (CAN ID) 5, same bus as the arm's DM
+       motors, position control in rad of its motor (wheeltec_gripper_hardware). test04 has the
+       gripper as one rigid link (parent), so its joint is added here: the angle of the gripper
+       motor, to a massless link, because ros2_control drives only joints the URDF has. Real and
+       mock hardware only: the simulators' scenes have no such joint. -->
+  <xacro:macro name="gripper_limb" params="limb port name parent">
+    <xacro:if value="${(all or name in present) and hardware in ['real', 'mock']}">
+      <joint name="${name}" type="revolute">
+        <parent link="${parent}"/>
+        <child link="${name}_motor"/>
+        <axis xyz="0 0 1"/>
+        <limit lower="0.3490659" upper="30.7876080" effort="1.0" velocity="42.0"/>   <!-- 20-1764 deg -->
+      </joint>
+      <link name="${name}_motor"/>
+      <ros2_control name="gripper_${limb}" type="system">
+        <xacro:wheeltec_gripper_hardware hardware="${hardware}" transport="dm_usb2can/Usb2Can" port="${port}"
+                                         speed="$(arg gripper_speed)"/>
+        <xacro:wheeltec_gripper_joint name="${name}" can_id="5"/>
+      </ros2_control>
+    </xacro:if>
+  </xacro:macro>
+
+  <!-- Legs: L = 1..4 -->
+  <xacro:dm_limb limb="lf" L="1" port="$(arg port_lf)" j1="base_leg_lf" j2="leg_lf1_lf2" j3="leg_lf2_lf3" j4="leg_lf3_lf4"/>
+  <xacro:wheel_limb limb="lf" port="$(arg port_lf)" name="leg_lf_wheel"/>
+  <xacro:dm_limb limb="lr" L="2" port="$(arg port_lr)" j1="base_leg_lr" j2="leg_lr1_lr2" j3="leg_lr2_lr3" j4="leg_lr3_lr4"/>
+  <xacro:wheel_limb limb="lr" port="$(arg port_lr)" name="leg_lr_wheel"/>
+  <xacro:dm_limb limb="rf" L="3" port="$(arg port_rf)" j1="base_leg_rf" j2="leg_rf1_rf2" j3="leg_rf2_rf3" j4="leg_rf3_rf4"/>
+  <xacro:wheel_limb limb="rf" port="$(arg port_rf)" name="leg_rf_wheel"/>
+  <xacro:dm_limb limb="rr" L="4" port="$(arg port_rr)" j1="base_leg_rr" j2="leg_rr1_rr2" j3="leg_rr2_rr3" j4="leg_rr3_rr4"/>
+  <xacro:wheel_limb limb="rr" port="$(arg port_rr)" name="leg_rr_wheel"/>
+
+  <!-- Arms: L = 5, 6. J4 is the wrist (arm_l3_gripper_l / arm_r3_gripper_r, DM-J4310-2EC); the
+       gripper itself is arm_l_gripper / arm_r_gripper. -->
+  <xacro:dm_limb limb="arm_l" L="5" port="$(arg port_arm_l)" j1="base_arm_l" j2="arm_l1_l2" j3="arm_l2_l3" j4="arm_l3_gripper_l"/>
+  <xacro:gripper_limb limb="arm_l" port="$(arg port_arm_l)" name="arm_l_gripper" parent="gripper_l_1"/>
+  <xacro:dm_limb limb="arm_r" L="6" port="$(arg port_arm_r)" j1="base_arm_r" j2="arm_r1_r2" j3="arm_r2_r3" j4="arm_r3_gripper_r"/>
+  <xacro:gripper_limb limb="arm_r" port="$(arg port_arm_r)" name="arm_r_gripper" parent="gripper_r_1"/>
+
+  <!-- The IMU (Yahboom CMP10A, at the body's origin, ARCHITECTURE.md 10). The bring-up's
+       imu_sensor_broadcaster publishes it on <namespace>/imu. Real: hardware/sensors/cmp10a_imu_hardware
+       on its own USB serial port; isaac: the step gate's IMU (scene_gate.usda). Mock hardware has none. -->
+  <xacro:if value="${hardware == 'isaac' or (hardware == 'real' and '$(arg imu)' == 'true')}">
+    <ros2_control name="imu" type="sensor">
+      <xacro:if value="${hardware == 'isaac'}">
+        <xacro:isaac_sim_imu_hardware/>
+      </xacro:if>
+      <xacro:if value="${hardware == 'real'}">
+        <xacro:cmp10a_imu_hardware port="$(arg port_imu)" axes="$(arg imu_axes)"/>
+      </xacro:if>
+      <sensor name="imu">
+        <state_interface name="orientation.x"/>
+        <state_interface name="orientation.y"/>
+        <state_interface name="orientation.z"/>
+        <state_interface name="orientation.w"/>
+        <state_interface name="angular_velocity.x"/>
+        <state_interface name="angular_velocity.y"/>
+        <state_interface name="angular_velocity.z"/>
+        <state_interface name="linear_acceleration.x"/>
+        <state_interface name="linear_acceleration.y"/>
+        <state_interface name="linear_acceleration.z"/>
+      </sensor>
+    </ros2_control>
+  </xacro:if>
+
+  <!-- The two YDLIDAR T-mini Plus (hardware/sensors/ydlidar_tmini_plus): frames only, for their scans.
+       The drivers run as nodes from the bring-up, not through ros2_control. -->
+  <xacro:macro name="lidar_frame" params="name xyz rpy">
+    <link name="${name}"/>
+    <joint name="base_${name}" type="fixed">
+      <parent link="base_link"/>
+      <child link="${name}"/>
+      <origin xyz="${xyz}" rpy="${rpy}"/>
+    </joint>
+  </xacro:macro>
+  <xacro:lidar_frame name="lidar_up" xyz="$(arg lidar_up_xyz)" rpy="$(arg lidar_up_rpy)"/>
+  <xacro:lidar_frame name="lidar_down" xyz="$(arg lidar_down_xyz)" rpy="$(arg lidar_down_rpy)"/>
+</robot>

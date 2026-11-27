@@ -1,0 +1,209 @@
+{
+  "configById": {
+    "DiagnosticSummary!motors": {
+      "foxglovePanelTitle": "Motors and IMU",
+      "topicToRender": "/diagnostics",
+      "minLevel": 0,
+      "pinnedIds": [],
+      "hardwareIdFilter": "",
+      "sortByLevel": false
+    },
+    "DiagnosticStatusPanel!detail": {
+      "foxglovePanelTitle": "Selected",
+      "topicToRender": "/diagnostics",
+      "selectedHardwareId": "imu",
+      "selectedName": "imu",
+      "splitFraction": 0.5
+    },
+    "Plot!gyro": {
+      "foxglovePanelTitle": "IMU angular velocity (rad/s)",
+      "paths": [
+        {
+          "value": "/imu.angular_velocity.x",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "x"
+        },
+        {
+          "value": "/imu.angular_velocity.y",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "y"
+        },
+        {
+          "value": "/imu.angular_velocity.z",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "z"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "followingViewWidth": 10
+    },
+    "Plot!acc": {
+      "foxglovePanelTitle": "IMU linear acceleration (m/s²)",
+      "paths": [
+        {
+          "value": "/imu.linear_acceleration.x",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "x"
+        },
+        {
+          "value": "/imu.linear_acceleration.y",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "y"
+        },
+        {
+          "value": "/imu.linear_acceleration.z",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "z"
+        },
+        {
+          "value": "/imu.linear_acceleration.@norm",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "|a|"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "followingViewWidth": 10
+    },
+    "Plot!rpy": {
+      "foxglovePanelTitle": "IMU attitude (deg)",
+      "paths": [
+        {
+          "value": "/imu.orientation.@rpy.roll.@degrees",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "roll"
+        },
+        {
+          "value": "/imu.orientation.@rpy.pitch.@degrees",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "pitch"
+        },
+        {
+          "value": "/imu.orientation.@rpy.yaw.@degrees",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "yaw"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "followingViewWidth": 10
+    },
+    "RawMessages!joints": {
+      "foxglovePanelTitle": "Joint states (hover a value to plot it)",
+      "topicPath": "/dynamic_joint_states",
+      "diffEnabled": false,
+      "diffMethod": "custom",
+      "diffTopicPath": "",
+      "showFullMessageForDiff": false,
+      "expansion": "all"
+    },
+    "3D!lidar": {
+      "foxglovePanelTitle": "LiDAR scans (lidar_up, lidar_down)",
+      "followTf": "base_link",
+      "topics": {
+        "/lidar_up/scan": {
+          "visible": true,
+          "pointSize": 3
+        },
+        "/lidar_down/scan": {
+          "visible": true,
+          "pointSize": 3
+        }
+      },
+      "layers": {
+        "grid": {
+          "layerId": "foxglove.Grid",
+          "visible": true,
+          "size": 10,
+          "divisions": 10,
+          "frameLocked": true
+        }
+      },
+      "cameraState": {
+        "distance": 8,
+        "perspective": true,
+        "phi": 30,
+        "thetaOffset": 45,
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOffset": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 45,
+        "near": 0.1,
+        "far": 500
+      },
+      "scene": {},
+      "transforms": {}
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "playbackConfig": {
+    "speed": 1
+  },
+  "layout": {
+    "direction": "row",
+    "first": {
+      "direction": "column",
+      "first": "DiagnosticSummary!motors",
+      "second": "DiagnosticStatusPanel!detail",
+      "splitPercentage": 55
+    },
+    "second": {
+      "direction": "row",
+      "first": {
+        "direction": "column",
+        "first": "Plot!gyro",
+        "second": {
+          "direction": "column",
+          "first": "Plot!acc",
+          "second": "Plot!rpy"
+        },
+        "splitPercentage": 33
+      },
+      "second": {
+        "direction": "column",
+        "first": "3D!lidar",
+        "second": "RawMessages!joints",
+        "splitPercentage": 60
+      },
+      "splitPercentage": 60
+    },
+    "splitPercentage": 38
+  }
+}
