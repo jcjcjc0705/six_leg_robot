@@ -7,7 +7,7 @@ namespace, hardware and whether it mirrors the robot's commands.
 
 One std_msgs/String of JSON, kept for late joiners (transient local) while the stack runs:
 host (the machine: the containers use the host's network and so its hostname), namespace
-(/ or /sim), hardware (real, mock or isaac), mirror, joints, lidars. The topic is absolute, so one
+(/ or /sim), hardware (real, mock or isaac), mirror, joints, lidars, cameras. The topic is absolute, so one
 subscription on a ROS domain sees every stack on it.
 """
 import json
@@ -31,6 +31,7 @@ class StackInfo(Node):
         info = {'host': socket.gethostname(), 'namespace': self.get_namespace(),
                 'hardware': p('hardware', 'real'), 'mirror': bool(p('mirror', False)),
                 'joints': p('joints', 'all'), 'lidars': [n for n in p('lidars', ['']) if n],
+                'cameras': [n for n in p('cameras', ['']) if n],
                 'started': time.time()}
         self.pub = self.create_publisher(String, TOPIC, QOS)
         self.pub.publish(String(data=json.dumps(info)))

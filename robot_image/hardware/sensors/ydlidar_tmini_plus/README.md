@@ -28,7 +28,7 @@ Jazzy 沒有 apt 套件，`robot_image/Dockerfile` 從原始碼建，版本固�
 | `lidar` | `auto` | `auto` 照 `devices`：沒插的不開；`true` 兩顆都要有，否則不啟動；`false` 都不開 |
 | `port_lidar_up`、`port_lidar_down` | 空白 | 空白是 `/dev/six_leg/lidar_up`、`/dev/six_leg/lidar_down` |
 
-每顆一個 `six_leg_bringup` 的 `lidar_port`，由它啟動 `ydlidar_ros2_driver_node`（node `ydlidar`），namespace 是 LiDAR 的名稱。YDLidar-SDK 開序列埠時不上鎖，別的程式也打得開，兩邊會各讀到一部分的資料；`lidar_port` 先用 flock 鎖住序列埠（跟 `hw_transport::SerialPort`、pyserial 的 `exclusive=True` 同一種鎖）才啟動驅動，驅動跑著時一直鎖著：
+每顆一個 `six_leg_bringup` 的 `driver_port.py`（node `lidar_port`），由它啟動 `ydlidar_ros2_driver_node`（node `ydlidar`），namespace 是 LiDAR 的名稱。YDLidar-SDK 開序列埠時不上鎖，別的程式也打得開，兩邊會各讀到一部分的資料；`lidar_port` 先用 flock 鎖住序列埠（跟 `hw_transport::SerialPort`、pyserial 的 `exclusive=True` 同一種鎖）才啟動驅動，驅動跑著時一直鎖著：
 
 - `/lidar_up/scan`、`/lidar_down/scan`：`sensor_msgs/LaserScan`，10 Hz，SensorDataQoS（best effort）。frame 是 `lidar_up`、`lidar_down`。
 - `/lidar_*/point_cloud`：同一圈的點，`sensor_msgs/PointCloud`。

@@ -1,20 +1,24 @@
 #!/usr/bin/env python3
-"""One LiDAR's driver, with its serial port held for it (bringup.launch.py starts one per LiDAR).
+"""One driver process for one device, kept running, and stoppable for a tool: bringup.launch.py starts
+one per LiDAR (node lidar_port, ydlidar_ros2_driver) and one per camera (node camera_port,
+realsense2_camera), in the device's namespace.
 
-    ros2 run six_leg_bringup lidar_port.py --ros-args -r __ns:=/lidar_up -p port:=/dev/six_leg/lidar_up \\
-        -p frame_id:=lidar_up -p params_files:="['.../tmini_plus.yaml', '.../lidar_up.yaml']"
+    ros2 run six_leg_bringup driver_port.py --ros-args -r __node:=lidar_port -r __ns:=/lidar_up \
+        -p command:="['<driver>', '--ros-args', ...]" -p lock:=/dev/six_leg/lidar_up
 
-YDLidar-SDK opens the port without any lock, so another program could open it too and each would
-get part of the bytes. This node takes an exclusive flock on the port first (the same lock as
-hw_transport::SerialPort and pyserial's exclusive=True: tmini.py, tmini_ui.py), then starts
-ydlidar_ros2_driver_node as node ydlidar in this namespace (params_files in order, later ones win,
-then port and frame_id), and keeps the lock while it runs. The driver restarts 2 s after it exits.
-When the port goes away (unplugged) the driver is stopped, and started again once the port is back:
-the LiDAR lost power, so it is back at its default 6 Hz until the driver's start sets the frequency.
+command: the driver and its arguments, run as a child process; it restarts 2 s after it exits.
+lock: a serial port to hold an exclusive flock on while the driver runs, taken before it starts.
+YDLidar-SDK opens its port without any lock, so another program could open it too and each would get
+part of the bytes; this is the same lock as hw_transport::SerialPort and pyserial's exclusive=True
+(tmini.py, tmini_ui.py). When that port goes away (unplugged) the driver is stopped, and started
+again once the port is back: the LiDAR lost power, so it is back at its default 6 Hz until the
+driver's start sets the frequency. Empty (the cameras): no lock; librealsense keeps a camera to the
+one program that has it, and realsense2_camera waits for its camera and reconnects by itself.
 
 Services (std_srvs/Trigger), for `devices` (device_tui):
-  ~/release  stop the driver and let go of the port, for tmini_ui.py; nothing retries until take
-  ~/take     lock the port again and start the driver; fails while another program has the port
+  ~/release  stop the driver (and let go of the port), for a tool: tmini_ui.py, realsense-viewer;
+             nothing restarts it until take
+  ~/take     (lock the port again and) start the driver; fails while another program has the port
 ~/state (std_msgs/String, transient local): running, released, busy (another program has the port;
 retried every 2 s), missing (the port isn't there, e.g. unplugged; retried every 2 s).
 """
@@ -25,7 +29,6 @@ import subprocess
 import time
 
 import rclpy
-from ament_index_python.packages import get_package_prefix
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -37,16 +40,14 @@ RETRY = 2.0             # s between tries to lock a busy or missing port
 STATE_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
 
-class LidarPort(Node):
+class DriverPort(Node):
     def __init__(self):
-        super().__init__('lidar_port')
-        self.port = self.declare_parameter('port', '').value
-        self.frame_id = self.declare_parameter('frame_id', '').value
-        self.params_files = [p for p in self.declare_parameter('params_files', ['']).value if p]
-        if not self.port:
-            raise RuntimeError('lidar_port: the port parameter is required')
-        self.exe = os.path.join(get_package_prefix('ydlidar_ros2_driver'), 'lib', 'ydlidar_ros2_driver',
-                                'ydlidar_ros2_driver_node')
+        super().__init__('driver_port')
+        self.command = [c for c in self.declare_parameter('command', ['']).value if c]
+        self.port = self.declare_parameter('lock', '').value
+        if not self.command:
+            raise RuntimeError('driver_port: the command parameter is required')
+        self.label = self.port or f'{self.get_namespace()} ({os.path.basename(self.command[0])})'
         self.fd = None              # the locked port
         self.locked = None          # (st_rdev, st_ino) of what fd locks
         self.proc = None
@@ -68,14 +69,16 @@ class LidarPort(Node):
         if not message:
             return
         if warn:        # one severity per call site: rclpy refuses to change it between calls
-            self.get_logger().warning(f'{self.port}: {message}')
+            self.get_logger().warning(f'{self.label}: {message}')
         else:
-            self.get_logger().info(f'{self.port}: {message}')
+            self.get_logger().info(f'{self.label}: {message}')
 
     # ---------------- the lock
     def lock(self):
         """-> 'ok', 'busy' (another program holds the lock) or 'missing' (no port to open: unplugged,
-        or going away: ENODEV, ENXIO, EIO)."""
+        or going away: ENODEV, ENXIO, EIO). Without a port to lock: 'ok'."""
+        if not self.port:
+            return 'ok'
         try:
             fd = os.open(self.port, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
         except OSError:
@@ -97,6 +100,8 @@ class LidarPort(Node):
     def lock_current(self):
         """Whether the lock is still on what the port names (not after an unplug, or a replug that
         made a new device node)."""
+        if not self.port:
+            return True
         try:
             st = os.stat(self.port)
         except OSError:
@@ -105,11 +110,7 @@ class LidarPort(Node):
 
     # ---------------- the driver
     def start_driver(self):
-        cmd = [self.exe, '--ros-args', '-r', '__node:=ydlidar', '-r', f'__ns:={self.get_namespace()}']
-        for f in self.params_files:
-            cmd += ['--params-file', f]
-        cmd += ['-p', f'port:={self.port}', '-p', f'frame_id:={self.frame_id}']
-        self.proc = subprocess.Popen(cmd, start_new_session=True)
+        self.proc = subprocess.Popen(self.command, start_new_session=True)
 
     def stop_driver(self):
         proc, self.proc = self.proc, None
@@ -130,13 +131,13 @@ class LidarPort(Node):
         if not self.wanted:
             return
         now = time.monotonic()
-        if self.fd is not None and not self.lock_current():
+        if self.port and self.fd is not None and not self.lock_current():
             # unplugged, or plugged back in as a new device: start the driver over once it's there
-            self.get_logger().warning(f'{self.port}: gone; the driver stops until it is back')
+            self.get_logger().warning(f'{self.label}: gone; the driver stops until it is back')
             self.stop_driver()
             self.unlock()
             self.next_try = 0.0
-        if self.fd is None:
+        if self.port and self.fd is None:
             if now < self.next_try:
                 return
             got = self.lock()
@@ -148,7 +149,7 @@ class LidarPort(Node):
                                else 'not there (unplugged?); retrying', warn=True)
                 return
         if self.proc is not None and self.proc.poll() is not None:
-            self.get_logger().warning(f'{self.port}: the driver exited ({self.proc.returncode}); '
+            self.get_logger().warning(f'{self.label}: the driver exited ({self.proc.returncode}); '
                                       f'restarting it in {RESTART_DELAY:g} s')
             self.proc = None
             self.next_start = now + RESTART_DELAY
@@ -161,32 +162,32 @@ class LidarPort(Node):
         self.wanted = False
         self.stop_driver()
         self.unlock()
-        self.set_state('released', 'released: driver stopped, port free (take starts it again)')
-        response.success, response.message = True, f'{self.port} released'
+        self.set_state('released', 'released: driver stopped, device free (take starts it again)')
+        response.success, response.message = True, f'{self.label} released'
         return response
 
     def on_take(self, _request, response):
         if self.wanted and self.proc is not None:
-            response.success, response.message = True, f'{self.port}: already running'
+            response.success, response.message = True, f'{self.label}: already running'
             return response
         if self.fd is None:
             got = self.lock()
             if got != 'ok':
                 response.success = False
-                response.message = (f'{self.port}: another program has it (close tmini_ui.py first)'
-                                    if got == 'busy' else f'{self.port}: not there')
+                response.message = (f'{self.label}: another program has it (close tmini_ui.py first)'
+                                    if got == 'busy' else f'{self.label}: not there')
                 return response
         self.wanted = True
         self.next_start = 0.0
         self.start_driver()
         self.set_state('running', 'taken back; driver running')
-        response.success, response.message = True, f'{self.port}: driver started'
+        response.success, response.message = True, f'{self.label}: driver started'
         return response
 
 
 def main():
     rclpy.init()
-    node = LidarPort()
+    node = DriverPort()
     try:
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):

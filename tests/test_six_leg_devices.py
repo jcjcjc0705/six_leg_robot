@@ -9,6 +9,17 @@ import six_leg_devices as d  # noqa: E402
 
 ARM_L = 'base_arm_l,arm_l1_l2,arm_l2_l3,arm_l3_gripper_l,arm_l_gripper'
 EVERYTHING = [f'can_{k}' for k in d.LIMBS] + ['imu'] + d.LIDARS
+CAMS = {'camera_front': {'serial_no': '135122250534', 'asic_serial': '119623060280'},
+        'camera_back': {'serial_no': '239622301031', 'asic_serial': '308243061875'}}
+BOTH_CAMERAS = [('119623060280', 5000, '2-1'), ('308243061875', 5000, '2-2')]
+LOAD_CAMERAS = d.load_cameras                   # the real one, before the fixture below replaces it
+
+
+@pytest.fixture(autouse=True)
+def no_cameras(monkeypatch):
+    """Not this machine's cameras: none plugged in unless a test says so, the serials above."""
+    monkeypatch.setattr(d, 'realsense_usb', lambda sys_root='/sys': [])
+    monkeypatch.setattr(d, 'load_cameras', lambda path=None: CAMS)
 
 
 def plugged(*names):
@@ -17,10 +28,11 @@ def plugged(*names):
 
 
 def test_everything_there():
-    p = d.resolve('all', 'all', 'auto', exists=plugged(*EVERYTHING))
+    p = d.resolve('all', 'all', 'auto', exists=plugged(*EVERYTHING), usb=BOTH_CAMERAS)
     assert p.joints == 'all' and p.imu
     assert [n for n, _ in p.lidars] == ['lidar_up', 'lidar_down']
-    assert sum(' ok' in line for line in p.lines) == 9
+    assert p.cameras == [('camera_front', '135122250534'), ('camera_back', '239622301031')]
+    assert sum(' ok' in line for line in p.lines) == 11
 
 
 def test_auto_leaves_out_missing_devices():
@@ -57,13 +69,51 @@ def test_lidars_alone_run_without_controller_manager():
 
 def test_all_refuses_and_names_what_is_missing():
     with pytest.raises(d.MissingDevices) as e:
-        d.resolve(ARM_L, 'all', 'auto', exists=plugged('can_arm_l', *d.LIDARS))
+        d.resolve(ARM_L, 'all', 'auto', exists=plugged('can_arm_l', *d.LIDARS), usb=BOTH_CAMERAS)
     assert 'Missing: imu' in str(e.value)
     with pytest.raises(d.MissingDevices) as e:
         d.resolve('all', 'all', 'false', lidar='false', exists=plugged('can_arm_l', 'imu'))
     assert 'can_lf' in str(e.value) and 'imu' not in str(e.value).split('Missing:')[1]
     with pytest.raises(d.MissingDevices, match='lidar_up'):
-        d.resolve(ARM_L, 'all', 'auto', exists=plugged('can_arm_l', 'imu', 'lidar_down'))
+        d.resolve(ARM_L, 'all', 'auto', exists=plugged('can_arm_l', 'imu', 'lidar_down'), usb=BOTH_CAMERAS)
+    with pytest.raises(d.MissingDevices, match='camera_back'):
+        d.resolve(ARM_L, 'all', 'auto', exists=plugged('can_arm_l', 'imu', *d.LIDARS), usb=BOTH_CAMERAS[:1])
+
+
+def test_cameras():
+    # by the USB serial; the driver gets the camera's own serial
+    p = d.resolve(ARM_L, 'auto', 'auto', exists=plugged('can_arm_l'), usb=BOTH_CAMERAS[1:])
+    assert p.cameras == [('camera_back', '239622301031')]
+    assert any('camera_front' in line and 'left out' in line for line in p.lines)
+    # cameras alone: no controller_manager, like the LiDARs
+    p = d.resolve(ARM_L, 'auto', 'auto', exists=plugged(), usb=BOTH_CAMERAS)
+    assert len(p.cameras) == 2 and not p.ros2_control
+    # on USB 2: started, with a warning; without a serial: can't tell which, so said apart
+    p = d.resolve(ARM_L, 'auto', 'auto', exists=plugged('can_arm_l'),
+                  usb=[('119623060280', 480, '1-2'), ('', 480, '1-1')])
+    assert p.cameras == [('camera_front', '135122250534')]
+    assert any('camera_front' in line and 'USB 2' in line for line in p.lines)
+    assert any('no serial' in line and '1-1' in line for line in p.lines)
+    # camera:=false, camera:=true, and a camera whose serials aren't known yet
+    p = d.resolve(ARM_L, 'auto', 'auto', exists=plugged('can_arm_l'), camera='false', usb=BOTH_CAMERAS)
+    assert p.cameras == []
+    with pytest.raises(d.MissingDevices, match='camera_back'):
+        d.resolve(ARM_L, 'auto', 'auto', exists=plugged('can_arm_l'), camera='true', usb=BOTH_CAMERAS[:1])
+    unknown = {'camera_front': CAMS['camera_front'], 'camera_back': {'serial_no': '', 'asic_serial': ''}}
+    p = d.resolve(ARM_L, 'auto', 'auto', exists=plugged('can_arm_l'), cameras=unknown, usb=BOTH_CAMERAS)
+    assert p.cameras == [('camera_front', '135122250534')]
+    assert any('camera_back' in line and 'NOT SET' in line for line in p.lines)
+    with pytest.raises(ValueError):
+        d.resolve(ARM_L, 'auto', 'auto', camera='maybe', exists=plugged())
+
+
+def test_load_cameras(tmp_path):
+    f = tmp_path / 'cameras.yaml'
+    f.write_text('# comment\ncamera_front:\n  serial_no: "123"   # note\n  asic_serial: \'456\'\ncamera_back:\n'
+                 '  serial_no: ""\n')
+    assert LOAD_CAMERAS(str(f)) == {'camera_front': {'serial_no': '123', 'asic_serial': '456'},
+                                    'camera_back': {'serial_no': ''}}
+    assert set(LOAD_CAMERAS()) == {'camera_front', 'camera_back'}       # the repo's file
 
 
 def test_switches_and_port_overrides():
@@ -74,7 +124,7 @@ def test_switches_and_port_overrides():
     with pytest.raises(d.MissingDevices, match='lidar_down'):
         d.resolve(ARM_L, 'auto', 'auto', lidar='true', exists=plugged('can_arm_l', 'lidar_up'))
     p = d.resolve('leg_lf1_lf2,leg_lf_wheel', 'all', 'false', ports={'lf': '/dev/ttyACM0'}, lidar='false',
-                  exists=lambda q: q == '/dev/ttyACM0')
+                  camera='false', exists=lambda q: q == '/dev/ttyACM0')
     assert p.joints == 'leg_lf1_lf2,leg_lf_wheel'
     p = d.resolve(ARM_L, 'auto', 'auto', lidar_ports={'lidar_up': '/dev/ttyUSB7'},
                   exists=lambda q: q in ('/dev/six_leg/can_arm_l', '/dev/ttyUSB7'))

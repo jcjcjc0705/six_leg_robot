@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
 """Which of six_leg's devices the real robot's stack uses: one USB2CAN per limb (its DM joints and
-its wheel or gripper), the IMU and the two LiDARs, each a /dev/six_leg/<name> from robot_image/hardware/udev.
+its wheel or gripper), the IMU and the two LiDARs, each a /dev/six_leg/<name> from robot_image/hardware/udev,
+and the two RealSense D455, by the USB serial realsense_d455/config/cameras.yaml gives for each.
 
 bringup.launch.py calls resolve() for hardware:=real; `docker/scripts/robot.sh devices` runs this
 file on the host to show the same table without starting anything:
 
     python3 six_leg_devices.py [--joints all|<j1,j2,...>] [--devices auto|all] [--launch-args "..."]
 
-devices:=auto  a limb whose adapter isn't plugged in is left out, with its wheel or gripper; the IMU
-               and each LiDAR likewise (imu:=auto, lidar:=auto). For a bench or a partly assembled robot.
+devices:=auto  a limb whose adapter isn't plugged in is left out, with its wheel or gripper; the IMU,
+               each LiDAR and each camera likewise (imu:=auto, lidar:=auto, camera:=auto). For a bench
+               or a partly assembled robot.
 devices:=all   every device the joints (and imu) ask for must be there, or the stack doesn't start:
                a robot that quietly came up without a leg or its IMU would be worse than none.
-Either way, with no device at all there is nothing to start, and it says so. With LiDARs but no
-ros2_control device (no limb, no IMU) the stack runs without controller_manager (Plan.ros2_control).
+Either way, with no device at all there is nothing to start, and it says so. With LiDARs or cameras but
+no ros2_control device (no limb, no IMU) the stack runs without controller_manager (Plan.ros2_control).
+A camera on USB 2 (480M: a USB 2 port or cable, or a plug not pushed fully in) is started, but the
+table says so: it only does low resolutions.
 """
 import argparse
 import collections
+import glob
 import os
 import shlex
 import sys
@@ -37,17 +42,63 @@ GRIPPERS = [ENDS[k] for k in ('arm_l', 'arm_r')]
 ALL_JOINTS = [j for limb in LIMBS.values() for j in limb] + WHEELS + GRIPPERS
 IMU_PORT = '/dev/six_leg/imu'
 LIDARS = ['lidar_up', 'lidar_down']      # T-mini Plus, above and below the body
+CAMERAS = ['camera_front', 'camera_back']  # RealSense D455
+REALSENSE_VID = '8086'
+CAMERAS_FILE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'hardware',
+                                             'sensors', 'realsense_d455', 'config', 'cameras.yaml'))
 
 
 def sensor_port(name: str) -> str:
     return f'/dev/six_leg/{name}'
 
 
-class Plan(collections.namedtuple('Plan', 'joints imu lidars lines')):
+class Plan(collections.namedtuple('Plan', 'joints imu lidars cameras lines')):
     @property
     def ros2_control(self):
         """Whether there is a device for controller_manager: a limb or the IMU (not the LiDARs)."""
         return self.joints != 'none' or self.imu
+
+
+def load_cameras(path=CAMERAS_FILE):
+    """realsense_d455's cameras.yaml -> {name: {'serial_no': ..., 'asic_serial': ...}} (no yaml module:
+    this runs on the host too)."""
+    out, name = {}, None
+    try:
+        with open(path) as f:
+            for line in f:
+                text = line.split('#', 1)[0].rstrip()
+                if not text.strip():
+                    continue
+                if not text.startswith(' ') and text.endswith(':'):
+                    name = text[:-1].strip()
+                    out[name] = {}
+                elif name and ':' in text:
+                    key, value = text.split(':', 1)
+                    out[name][key.strip()] = value.strip().strip('"\'')
+    except OSError:
+        pass
+    return out
+
+
+def realsense_usb(sys_root='/sys'):
+    """[(USB serial, link speed in Mb/s, USB port)] of every RealSense plugged in. On USB 2 a D455 may
+    give no serial (''): then nothing tells which camera it is."""
+    out = []
+    for dev in sorted(glob.glob(os.path.join(sys_root, 'bus', 'usb', 'devices', '*'))):
+        def read(name):
+            try:
+                with open(os.path.join(dev, name)) as f:
+                    return f.read().strip()
+            except OSError:
+                return ''
+        if read('idVendor') != REALSENSE_VID:
+            continue
+        try:
+            speed = int(float(read('speed')))
+        except ValueError:
+            speed = 0
+        out.append((read('serial'), speed, os.path.basename(dev)))
+    return out
 
 
 def can_port(limb: str) -> str:
@@ -60,13 +111,14 @@ class MissingDevices(RuntimeError):
 
 
 def resolve(joints='all', devices='auto', imu='auto', ports=None, imu_port=IMU_PORT, lidar='auto',
-            lidar_ports=None, exists=os.path.exists):
+            lidar_ports=None, exists=os.path.exists, camera='auto', cameras=None, usb=None):
     """-> Plan(joints for the stack: 'all' or a comma list, whether the IMU is on, the LiDARs to start,
-    the table's lines). joints: the wired joints ('all' or a comma list); ports: limb -> path overrides;
-    lidar_ports: LiDAR name -> path overrides."""
+    the cameras to start, the table's lines). joints: the wired joints ('all' or a comma list); ports:
+    limb -> path overrides; lidar_ports: LiDAR name -> path overrides; cameras: load_cameras()'s dict
+    (default: cameras.yaml); usb: realsense_usb()'s dict (default: this machine's)."""
     if devices not in ('auto', 'all'):
         raise ValueError(f'devices:={devices}: use auto or all')
-    for name, value in (('imu', imu), ('lidar', lidar)):
+    for name, value in (('imu', imu), ('lidar', lidar), ('camera', camera)):
         if value not in ('auto', 'true', 'false'):
             raise ValueError(f'{name}:={value}: use auto, true or false')
     ports = {limb: (ports or {}).get(limb) or can_port(limb) for limb in LIMBS}
@@ -76,71 +128,103 @@ def resolve(joints='all', devices='auto', imu='auto', ports=None, imu_port=IMU_P
         mine = [j for j in dm + [ENDS[limb]] if j in wanted]
         name = f'can_{limb}'
         if not mine:
-            lines.append(f'  {name:10s} {ports[limb]:28s} off (none of its joints in joints)')
+            lines.append(f'  {name:12s} {ports[limb]:28s} off (none of its joints in joints)')
         elif exists(ports[limb]):
             keep += mine
-            lines.append(f'  {name:10s} {ports[limb]:28s} ok: {", ".join(mine)}')
+            lines.append(f'  {name:12s} {ports[limb]:28s} ok: {", ".join(mine)}')
         else:
             if devices == 'all':
                 fatal.append(name)
-            lines.append(f'  {name:10s} {ports[limb]:28s} MISSING: ' +
+            lines.append(f'  {name:12s} {ports[limb]:28s} MISSING: ' +
                          ('left out ' if devices == 'auto' else 'needed by ') + ', '.join(mine))
     if imu == 'false':
         imu_on = False
-        lines.append(f'  {"imu":10s} {imu_port:28s} off (imu:=false)')
+        lines.append(f'  {"imu":12s} {imu_port:28s} off (imu:=false)')
     elif exists(imu_port):
         imu_on = True
-        lines.append(f'  {"imu":10s} {imu_port:28s} ok')
+        lines.append(f'  {"imu":12s} {imu_port:28s} ok')
     else:
         imu_on = False
         required = imu == 'true' or devices == 'all'
         if required:
             fatal.append('imu')
-        lines.append(f'  {"imu":10s} {imu_port:28s} MISSING' + (': needed' if required else ': left out'))
+        lines.append(f'  {"imu":12s} {imu_port:28s} MISSING' + (': needed' if required else ': left out'))
     lidars = []
     for name in LIDARS:
         port = (lidar_ports or {}).get(name) or sensor_port(name)
         if lidar == 'false':
-            lines.append(f'  {name:10s} {port:28s} off (lidar:=false)')
+            lines.append(f'  {name:12s} {port:28s} off (lidar:=false)')
         elif exists(port):
             lidars.append((name, port))
-            lines.append(f'  {name:10s} {port:28s} ok')
+            lines.append(f'  {name:12s} {port:28s} ok')
         else:
             required = lidar == 'true' or devices == 'all'
             if required:
                 fatal.append(name)
-            lines.append(f'  {name:10s} {port:28s} MISSING' + (': needed' if required else ': left out'))
+            lines.append(f'  {name:12s} {port:28s} MISSING' + (': needed' if required else ': left out'))
+    cams = []
+    cameras = load_cameras() if cameras is None else cameras
+    usb = realsense_usb() if usb is None else usb
+    speeds = {serial: speed for serial, speed, _ in usb if serial}
+    for name in CAMERAS:
+        info = cameras.get(name, {})
+        serial, asic = info.get('serial_no', ''), info.get('asic_serial', '')
+        what = f'D455 {serial}' if serial else 'D455'
+        required = camera == 'true' or devices == 'all'
+        if camera == 'false':
+            lines.append(f'  {name:12s} {what:28s} off (camera:=false)')
+        elif not serial or not asic:
+            if required:
+                fatal.append(name)
+            lines.append(f'  {name:12s} {what:28s} NOT SET: its serials in realsense_d455/config/cameras.yaml')
+        elif asic in speeds:
+            cams.append((name, serial))
+            speed = speeds[asic]
+            lines.append(f'  {name:12s} {what:28s} ok' + (f' (USB {speed}M)' if speed >= 5000 else
+                         f', but on USB 2 ({speed}M): low resolutions only. Push the plug fully in, or use a '
+                         'USB 3 port and cable'))
+        else:
+            if required:
+                fatal.append(name)
+            lines.append(f'  {name:12s} {what:28s} MISSING' + (': needed' if required else ': left out'))
+    for serial, speed, where in usb:
+        if not serial:
+            lines.append(f'  {"?":12s} {"D455, no serial":28s} at USB {where}, {speed}M: on USB 2 it may not say '
+                         'which camera it is. Push the plug fully in, or use a USB 3 port and cable')
     header = f'Devices (devices:={devices}):'
     if fatal:
         raise MissingDevices('\n'.join([header] + lines + [
-            f'Missing: {", ".join(fatal)}. Plug them in and name them '
-            '(robot_image/hardware/udev/usb_names.py), or start with devices:=auto.']))
-    if not keep and not imu_on and not lidars:
+            f'Missing: {", ".join(fatal)}. Plug them in and name them (serial ports: '
+            'robot_image/hardware/udev/usb_names.py; cameras: realsense_d455/config/cameras.yaml), '
+            'or start with devices:=auto.']))
+    if not keep and not imu_on and not lidars and not cams:
         raise MissingDevices('\n'.join([header] + lines + [
             'Nothing to start: no device is plugged in (or asked for). Plug one in and name it '
             '(robot_image/hardware/udev/usb_names.py), or try the stack on hardware:=mock.']))
     out = 'all' if joints == 'all' and len(keep) == len(ALL_JOINTS) else ','.join(keep) or 'none'
-    return Plan(out, imu_on, lidars, [header] + lines)
+    return Plan(out, imu_on, lidars, cams, [header] + lines)
 
 
 def main():
     ap = argparse.ArgumentParser(description='The devices the real robot stack would use, from here.')
     ap.add_argument('--joints', default='all')
     ap.add_argument('--devices', default='auto')
-    ap.add_argument('--launch-args', default='', help='LAUNCH_ARGS: port_<limb>:=, imu:=, port_imu:=, lidar:= count')
+    ap.add_argument('--launch-args', default='', help='LAUNCH_ARGS: port_<limb>:=, imu:=, port_imu:=, lidar:=, camera:= count')
     args = ap.parse_args()
     extra = dict(t.split(':=', 1) for t in shlex.split(args.launch_args) if ':=' in t)
     devices = extra.get('devices', args.devices or 'auto')
     try:
         plan = resolve(extra.get('joints', args.joints or 'all'), devices, extra.get('imu', 'auto'),
                        {limb: extra.get(f'port_{limb}') for limb in LIMBS}, extra.get('port_imu', IMU_PORT),
-                       extra.get('lidar', 'auto'), {n: extra.get(f'port_{n}') for n in LIDARS})
+                       extra.get('lidar', 'auto'), {n: extra.get(f'port_{n}') for n in LIDARS},
+                       camera=extra.get('camera', 'auto'))
     except (MissingDevices, ValueError) as e:
         print(e)
         sys.exit(1)
     print('\n'.join(plan.lines))
     print(f'The stack would start with joints:={plan.joints}, IMU {"on" if plan.imu else "off"}, '
-          f'LiDARs: {", ".join(n for n, _ in plan.lidars) or "none"}'
+          f'LiDARs: {", ".join(n for n, _ in plan.lidars) or "none"}, '
+          f'cameras: {", ".join(n for n, _ in plan.cameras) or "none"}'
           + ('.' if plan.ros2_control else ', without controller_manager (no limb, no IMU).'))
 
 

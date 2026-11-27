@@ -1,7 +1,7 @@
 {
   "configById": {
     "DiagnosticSummary!motors": {
-      "foxglovePanelTitle": "Motors and IMU",
+      "foxglovePanelTitle": "Motors and sensors",
       "topicToRender": "/diagnostics",
       "minLevel": 0,
       "pinnedIds": [],
@@ -38,12 +38,14 @@
         }
       ],
       "showLegend": true,
-      "legendDisplay": "floating",
+      "legendDisplay": "left",
       "showXAxisLabels": true,
       "showYAxisLabels": true,
       "isSynced": true,
       "xAxisVal": "timestamp",
-      "followingViewWidth": 10
+      "followingViewWidth": 10,
+      "sidebarDimension": 60,
+      "showPlotValuesInLegend": true
     },
     "Plot!acc": {
       "foxglovePanelTitle": "IMU linear acceleration (m/s²)",
@@ -74,12 +76,14 @@
         }
       ],
       "showLegend": true,
-      "legendDisplay": "floating",
+      "legendDisplay": "left",
       "showXAxisLabels": true,
       "showYAxisLabels": true,
       "isSynced": true,
       "xAxisVal": "timestamp",
-      "followingViewWidth": 10
+      "followingViewWidth": 10,
+      "sidebarDimension": 60,
+      "showPlotValuesInLegend": true
     },
     "Plot!rpy": {
       "foxglovePanelTitle": "IMU attitude (deg)",
@@ -104,21 +108,14 @@
         }
       ],
       "showLegend": true,
-      "legendDisplay": "floating",
+      "legendDisplay": "left",
       "showXAxisLabels": true,
       "showYAxisLabels": true,
       "isSynced": true,
       "xAxisVal": "timestamp",
-      "followingViewWidth": 10
-    },
-    "RawMessages!joints": {
-      "foxglovePanelTitle": "Joint states (hover a value to plot it)",
-      "topicPath": "/dynamic_joint_states",
-      "diffEnabled": false,
-      "diffMethod": "custom",
-      "diffTopicPath": "",
-      "showFullMessageForDiff": false,
-      "expansion": "all"
+      "followingViewWidth": 10,
+      "sidebarDimension": 60,
+      "showPlotValuesInLegend": true
     },
     "3D!lidar": {
       "foxglovePanelTitle": "LiDAR scans (lidar_up, lidar_down)",
@@ -169,6 +166,37 @@
       },
       "scene": {},
       "transforms": {}
+    },
+    "Image!front": {
+      "foxglovePanelTitle": "camera_front color (compressed)",
+      "imageMode": {
+        "imageTopic": "/camera_front/color/image_raw/compressed"
+      }
+    },
+    "Image!back": {
+      "foxglovePanelTitle": "camera_back color (compressed)",
+      "imageMode": {
+        "imageTopic": "/camera_back/color/image_raw/compressed"
+      }
+    },
+    "Image!tof": {
+      "foxglovePanelTitle": "ToF SEN0581 ×4 (not yet)",
+      "imageMode": {
+        "imageTopic": "/tof/image/compressed"
+      }
+    },
+    "Plot!ir": {
+      "foxglovePanelTitle": "IR distance GP2Y0A02 ×6 (not yet)",
+      "paths": [],
+      "showLegend": true,
+      "legendDisplay": "left",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "followingViewWidth": 10,
+      "sidebarDimension": 60,
+      "showPlotValuesInLegend": true
     }
   },
   "globalVariables": {},
@@ -180,30 +208,45 @@
     "direction": "row",
     "first": {
       "direction": "column",
-      "first": "DiagnosticSummary!motors",
-      "second": "DiagnosticStatusPanel!detail",
+      "first": "3D!lidar",
+      "second": {
+        "direction": "row",
+        "first": "Image!front",
+        "second": "Image!back",
+        "splitPercentage": 50
+      },
       "splitPercentage": 55
     },
     "second": {
       "direction": "row",
       "first": {
         "direction": "column",
-        "first": "Plot!gyro",
+        "first": {
+          "direction": "column",
+          "first": "Plot!gyro",
+          "second": {
+            "direction": "column",
+            "first": "Plot!acc",
+            "second": "Plot!rpy"
+          },
+          "splitPercentage": 33
+        },
         "second": {
           "direction": "column",
-          "first": "Plot!acc",
-          "second": "Plot!rpy"
+          "first": "DiagnosticSummary!motors",
+          "second": "DiagnosticStatusPanel!detail",
+          "splitPercentage": 55
         },
-        "splitPercentage": 33
+        "splitPercentage": 40
       },
       "second": {
         "direction": "column",
-        "first": "3D!lidar",
-        "second": "RawMessages!joints",
-        "splitPercentage": 60
+        "first": "Image!tof",
+        "second": "Plot!ir",
+        "splitPercentage": 55
       },
-      "splitPercentage": 60
+      "splitPercentage": 50
     },
-    "splitPercentage": 38
+    "splitPercentage": 50
   }
 }

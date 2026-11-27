@@ -6,13 +6,15 @@
 Every `period` seconds it publishes diagnostic_msgs/DiagnosticArray on `diagnostics` (the stack's
 namespace): one status per joint from dynamic_joint_states (every state interface the driver has:
 position, velocity, effort or current, temperatures, error code, ...), one for the IMU from `imu`,
-one per LiDAR (`scans`: its scan rate and how many beams returned), and one per ros2_control hardware
+one per LiDAR (`scans`: its scan rate and how many beams returned), one per camera (`cameras`: its
+depth and color rates and sizes, from their camera_info, not the images), and one per ros2_control hardware
 component (controller_manager's list, every 2 s). Foxglove's
 Diagnostics panels list them by name, coloured by level:
   ERROR  the driver reports a fault, a temperature is at or above temperature_error, the IMU
          sends NaN (its driver has no data), or a LiDAR's port is missing or held by another program
   WARN   a temperature is at or above temperature_warn, the IMU comes slower than imu_min_rate, a
-         LiDAR scans slower than lidar_min_rate, or its port is released for a tool (lidar_port.py)
+         LiDAR scans slower than lidar_min_rate, a camera stream comes slower than camera_min_rate,
+         or a LiDAR's or camera's driver is released for a tool (driver_port.py)
   STALE  nothing new for stale_after seconds
 A hardware component that isn't active for 3 s (it didn't start: a motor not answering, ...; or it
 was set unconfigured on purpose) is an ERROR, and logged once with the commands to retry it.
@@ -29,7 +31,7 @@ from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
-from sensor_msgs.msg import Imu, LaserScan
+from sensor_msgs.msg import CameraInfo, Imu, LaserScan
 from std_msgs.msg import String
 
 OK, WARN, ERROR, STALE = (DiagnosticStatus.OK, DiagnosticStatus.WARN, DiagnosticStatus.ERROR,
@@ -88,7 +90,7 @@ class StateMonitor(Node):
         self.create_subscription(Imu, 'imu', self.on_imu, qos_profile_sensor_data)
         self.lidar_min_rate = self.declare_parameter('lidar_min_rate', 5.0).value
         self.scans = {}               # topic -> [receive times, last scan]
-        self.ports = {}               # scan topic -> its lidar_port's state (scripts/lidar_port.py)
+        self.ports = {}               # scan topic -> its lidar_port's state (scripts/driver_port.py)
         latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                              durability=DurabilityPolicy.TRANSIENT_LOCAL)
         for topic in [t for t in self.declare_parameter('scans', ['']).value if t]:
@@ -97,6 +99,7 @@ class StateMonitor(Node):
                                      qos_profile_sensor_data)
             self.create_subscription(String, topic.rsplit('/', 1)[0] + '/lidar_port/state',
                                      lambda m, t=topic: self.ports.__setitem__(t, m.data), latched)
+        self.setup_cameras(latched)
         self.pub = self.create_publisher(DiagnosticArray, 'diagnostics', 10)
         self.create_timer(self.period, self.publish)
         # name -> [state label, since (monotonic), reported]
@@ -104,6 +107,48 @@ class StateMonitor(Node):
         self.hw_client = self.create_client(ListHardwareComponents, 'controller_manager/list_hardware_components')
         self.hw_pending = False
         self.create_timer(2.0, self.poll_hardware)
+
+    def setup_cameras(self, latched):
+        self.camera_min_rate = self.declare_parameter('camera_min_rate', 20.0).value
+        self.cameras = {}             # namespace -> {'depth': [times, (w, h)], 'color': ..., 'port': state}
+        for ns in [c for c in self.declare_parameter('cameras', ['']).value if c]:
+            cam = self.cameras[ns] = {'port': 'running'}
+            for stream in ('depth', 'color'):
+                cam[stream] = [collections.deque(maxlen=120), None]
+                self.create_subscription(CameraInfo, f'{ns}/{stream}/camera_info',
+                                         lambda m, e=cam[stream]: self.on_camera_info(e, m), qos_profile_sensor_data)
+            self.create_subscription(String, f'{ns}/camera_port/state',
+                                     lambda m, c=cam: c.__setitem__('port', m.data), latched)
+
+    @staticmethod
+    def on_camera_info(entry, msg):
+        entry[0].append(time.monotonic())
+        entry[1] = (msg.width, msg.height)
+
+    def camera_status(self, ns, cam, now):
+        name = ns.strip('/').rsplit('/', 1)[-1]
+        s = DiagnosticStatus(name=name, hardware_id=name)
+        rates, ages, parts = {}, {}, []
+        for stream in ('depth', 'color'):
+            times, size = cam[stream]
+            rates[stream] = sum(1 for t in times if t > now - 2.0) / 2.0
+            ages[stream] = now - times[-1] if times else float('inf')
+            if size:
+                parts.append(f'{stream} {rates[stream]:.1f} Hz {size[0]}x{size[1]}')
+        if cam['port'] == 'released':
+            s.level, s.message = WARN, 'driver released for a tool (devices: a takes it back)'
+        elif min(ages.values()) > 1.0:
+            s.level = STALE
+            s.message = ('no images yet (camera not found yet?)' if not parts else
+                         f'no images for {min(ages.values()):.1f} s')
+        elif min(rates.values()) < self.camera_min_rate:
+            slow = min(rates, key=rates.get)
+            s.level, s.message = WARN, f'{slow} {rates[slow]:.1f} Hz, below {self.camera_min_rate:.0f}  ' + '  '.join(parts)
+        else:
+            s.level, s.message = OK, '  '.join(parts)
+        s.values = [KeyValue(key='driver', value=cam['port'])] + [
+            KeyValue(key=f'{stream} (Hz)', value=f'{rates[stream]:.1f}') for stream in rates]
+        return s
 
     def on_joints(self, msg: DynamicJointState):
         now = time.monotonic()
@@ -265,6 +310,7 @@ class StateMonitor(Node):
         if self.imu is not None:
             out.status.append(self.imu_status(now))
         out.status += [self.scan_status(t, times, msg, now) for t, (times, msg) in self.scans.items()]
+        out.status += [self.camera_status(ns, cam, now) for ns, cam in self.cameras.items()]
         out.status += [self.hardware_status(n, label, since, now)
                        for n, (label, since, _) in sorted(self.hardware.items())]
         if out.status:

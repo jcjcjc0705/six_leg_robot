@@ -23,6 +23,12 @@ RUN git clone -q https://github.com/YDLIDAR/YDLidar-SDK.git /tmp/ydlidar-sdk && 
     sed -i 's|RCLCPP_ERROR(node->get_logger(), "\[YDLIDAR\] Failed to get scan data");|RCLCPP_ERROR_THROTTLE(node->get_logger(), *node->get_clock(), 5000, "[YDLIDAR] Failed to get scan data (scan stopped, or no answer; at most every 5 s)");|' \
         ${ROBOT_WS}/src/ydlidar_ros2_driver/src/ydlidar_ros2_driver_node.cpp && \
     grep -q 'Failed to get scan data (scan stopped' ${ROBOT_WS}/src/ydlidar_ros2_driver/src/ydlidar_ros2_driver_node.cpp
+# RealSense D455 (hardware/sensors/realsense_d455): Intel's ROS 2 driver and librealsense, and the image
+# transports (compressed images for Foxglove over Wi-Fi), from the ROS apt repository. Their
+# package.xml lists them too, for rosdep; installed here so this large layer (OpenCV) stays cached.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends ros-jazzy-realsense2-camera ros-jazzy-image-transport-plugins && \
+    rm -rf /var/lib/apt/lists/*
 COPY robot_image/hardware ${ROBOT_WS}/src/hardware
 COPY robot ${ROBOT_WS}/src/six_leg_description
 COPY robot_image/six_leg_bringup ${ROBOT_WS}/src/six_leg_bringup

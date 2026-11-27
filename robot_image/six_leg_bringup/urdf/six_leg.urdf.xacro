@@ -26,6 +26,9 @@
                which its /<name>/scan uses): the centre of the rotating head, x forward along the LiDAR's
                zero direction. Placeholders until measured on the assembled robot; the lower one is mounted
                upside down.
+    camera_<front|back>_xyz, _rpy  where each RealSense D455 sits on base_link: its <name>_link, x out
+               of the lenses (the depth camera's origin), which realsense2_camera hangs its optical frames
+               on. Placeholders until measured; the back one faces backwards.
 -->
 <robot name="six_leg" xmlns:xacro="http://www.ros.org/wiki/xacro">
   <xacro:arg name="hardware" default="real"/>
@@ -47,6 +50,10 @@
   <xacro:arg name="lidar_up_rpy" default="0 0 0"/>
   <xacro:arg name="lidar_down_xyz" default="0 0 -0.10"/>
   <xacro:arg name="lidar_down_rpy" default="3.14159265 0 0"/>
+  <xacro:arg name="camera_front_xyz" default="0.30 0 0"/>
+  <xacro:arg name="camera_front_rpy" default="0 0 0"/>
+  <xacro:arg name="camera_back_xyz" default="-0.30 0 0"/>
+  <xacro:arg name="camera_back_rpy" default="0 0 3.14159265"/>
 
   <xacro:property name="hardware" value="$(arg hardware)"/>
   <xacro:property name="all" value="${'$(arg joints)' == 'all'}"/>
@@ -172,9 +179,10 @@
     </ros2_control>
   </xacro:if>
 
-  <!-- The two YDLIDAR T-mini Plus (hardware/sensors/ydlidar_tmini_plus): frames only, for their scans.
-       The drivers run as nodes from the bring-up, not through ros2_control. -->
-  <xacro:macro name="lidar_frame" params="name xyz rpy">
+  <!-- The two YDLIDAR T-mini Plus (hardware/sensors/ydlidar_tmini_plus) and the two RealSense D455
+       (hardware/sensors/realsense_d455): frames only, for their data. The drivers run as nodes from the
+       bring-up, not through ros2_control. -->
+  <xacro:macro name="sensor_frame" params="name xyz rpy">
     <link name="${name}"/>
     <joint name="base_${name}" type="fixed">
       <parent link="base_link"/>
@@ -182,6 +190,8 @@
       <origin xyz="${xyz}" rpy="${rpy}"/>
     </joint>
   </xacro:macro>
-  <xacro:lidar_frame name="lidar_up" xyz="$(arg lidar_up_xyz)" rpy="$(arg lidar_up_rpy)"/>
-  <xacro:lidar_frame name="lidar_down" xyz="$(arg lidar_down_xyz)" rpy="$(arg lidar_down_rpy)"/>
+  <xacro:sensor_frame name="lidar_up" xyz="$(arg lidar_up_xyz)" rpy="$(arg lidar_up_rpy)"/>
+  <xacro:sensor_frame name="lidar_down" xyz="$(arg lidar_down_xyz)" rpy="$(arg lidar_down_rpy)"/>
+  <xacro:sensor_frame name="camera_front_link" xyz="$(arg camera_front_xyz)" rpy="$(arg camera_front_rpy)"/>
+  <xacro:sensor_frame name="camera_back_link" xyz="$(arg camera_back_xyz)" rpy="$(arg camera_back_rpy)"/>
 </robot>

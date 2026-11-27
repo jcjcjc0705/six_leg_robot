@@ -9,7 +9,7 @@
 | `motors/oid_wheel_hardware` | OID-MINI-CAN 輪轂馬達驅動器（腳的末端） | 可用，測試台驗證 |
 | `motors/wheeltec_gripper_hardware` | WHEELTEC MS42DC 夾爪（手的末端） | 可用，測試台驗證（左手） |
 | `sensors/cmp10a_imu_hardware` | Yahboom CMP10A IMU（USB 序列埠）；`tools/cmp10a_ui.py` 讀寫設定、校正 | 可用，桌機驗證（只有 IMU，還沒裝上機身） |
-| `sensors/realsense_d455` | RealSense D455 ×2 | 未實作 |
+| `sensors/realsense_d455` | RealSense D455 ×2：`realsense2_camera` 的設定（apt 套件）、哪台是前後（序號） | 可用，PN54 驗證（兩台，還沒裝上機身） |
 | `sensors/ydlidar_tmini_plus` | YDLIDAR T-mini Plus ×2：`ydlidar_ros2_driver` 的設定（驅動在 Dockerfile 從原始碼建）；`tools/tmini_ui.py` 看掃描、改頻率、校正方向和遮住的角度 | 可用，桌機驗證（兩顆，還沒裝上機身） |
 | `sensors/ublox_max_m10s` | u-blox MAX-M10S GPS ×2 | 未實作 |
 | `sensors/sen0581_tof` | DFRobot SEN0581 3D ToF ×4 | 未實作 |

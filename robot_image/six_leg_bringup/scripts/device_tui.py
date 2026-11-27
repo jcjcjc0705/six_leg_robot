@@ -9,10 +9,11 @@ The stack is the container's own (SIX_LEG_NAMESPACE, set by its compose file: / 
 
 One row per ros2_control hardware component (a limb's DM motors, its wheel or gripper, the IMU, or the
 simulator's): its port and whether it is plugged in (from robot_description), its lifecycle state,
-and the controllers that use it with theirs. Then the LiDARs, whose drivers are nodes, not
-ros2_control (each lidar_port in this stack's namespace, lidar_port.py: its state, the scan rate). Below, the
-named ports (/dev/six_leg/*) this stack doesn't use. A stack of LiDARs alone has no controller_manager
-(its robot_description has no ros2_control block): only their rows.
+and the controllers that use it with theirs. Then the LiDARs and cameras, whose drivers are nodes,
+not ros2_control (each lidar_port or camera_port in this stack's namespace, driver_port.py: its
+state, and the scan or color image rate). Below, the named ports (/dev/six_leg/*) this stack doesn't
+use. A stack of LiDARs and cameras alone has no controller_manager (its robot_description has no
+ros2_control block): only their rows.
 
 Keys:
   up/down  select a device
@@ -27,6 +28,7 @@ Keys:
   On a LiDAR: a starts its scan (the driver's start_scan), or after r takes the port back and starts
   the driver; d stops the scan (stop_scan: the motor stops too, the port stays held); r stops the
   driver and lets go of the port, for tmini_ui.py.
+  On a camera: r stops its driver, so realsense-viewer or rs-* tools can open it; a starts it again.
   q        quit
 Starting a DM limb enables its motors (zero gains until a controller commands); stopping or
 releasing it disables them, so a loaded joint drops: both ask first. Starting any device while a DM
@@ -53,10 +55,12 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rclpy.signals import SignalHandlerOptions
 from rclpy.utilities import remove_ros_args
-from sensor_msgs.msg import LaserScan
+from sensor_msgs.msg import CameraInfo, LaserScan
 from std_msgs.msg import String
 from std_srvs.srv import Empty, Trigger
 
+# driver_port.py's node names -> the kind of device, the topic to count, its type
+DRIVERS = {'lidar_port': ('LiDAR', 'scan', LaserScan), 'camera_port': ('camera', 'color/camera_info', CameraInfo)}
 STATE_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 KINDS = [('damiao', 'DM motors'), ('oid_wheel', 'wheel'), ('wheeltec_gripper', 'gripper'),
          ('cmp10a', 'IMU'), ('IsaacSimImu', 'Isaac IMU'), ('isaac_sim', 'Isaac'), ('mock', 'mock')]
@@ -103,7 +107,7 @@ class DeviceTui(Node):
         self.create_subscription(String, 'robot_description', self.on_description, qos)
         self.ports = {}
         self.has_cm = None           # from robot_description: whether it has a ros2_control block
-        self.lidars = {}             # name -> {'ns', 'times', 'subs', 'state', 'alive'}
+        self.drivers = {}            # LiDAR or camera name -> {'ns', 'kind', 'node', 'times', 'subs', 'state', 'alive'}
         self.components, self.controllers = [], []
         self.updated = 0.0
         self.selected = 0
@@ -149,48 +153,57 @@ class DeviceTui(Node):
         hw = self.call(self.list_hw, ListHardwareComponents.Request()).component if cm else []
         ctrl = self.call(self.list_ctrl, ListControllers.Request()).controller if cm else []
         own = self.get_namespace().rstrip('/')
-        found = {ns.rsplit('/', 1)[-1]: ns for name, ns in self.get_node_names_and_namespaces()
-                 if name == 'lidar_port' and ns.rsplit('/', 1)[0] == own}
+        found = {ns.rsplit('/', 1)[-1]: (ns, node) for node, ns in self.get_node_names_and_namespaces()
+                 if node in DRIVERS and ns.rsplit('/', 1)[0] == own}
         with self.lock:
-            for name, ns in found.items():
-                if name not in self.lidars:
-                    times = collections.deque(maxlen=100)
-                    lidar = {'ns': ns, 'times': times, 'state': '?'}
-                    lidar['subs'] = [
-                        self.create_subscription(LaserScan, f'{ns}/scan',
+            for name, (ns, node) in found.items():
+                if name not in self.drivers:
+                    kind, topic, msg_type = DRIVERS[node]
+                    times = collections.deque(maxlen=200)
+                    entry = {'ns': ns, 'kind': kind, 'node': node, 'times': times, 'state': '?'}
+                    entry['subs'] = [
+                        self.create_subscription(msg_type, f'{ns}/{topic}',
                                                  lambda _m, t=times: t.append(time.monotonic()),
                                                  qos_profile_sensor_data),
-                        self.create_subscription(String, f'{ns}/lidar_port/state',
-                                                 lambda m, d=lidar: d.update(state=m.data), STATE_QOS)]
-                    self.lidars[name] = lidar
-            for name, lidar in self.lidars.items():
-                lidar['alive'] = name in found
+                        self.create_subscription(String, f'{ns}/{node}/state',
+                                                 lambda m, d=entry: d.update(state=m.data), STATE_QOS)]
+                    self.drivers[name] = entry
+            for name, entry in self.drivers.items():
+                entry['alive'] = name in found
             self.components = sorted(hw, key=lambda c: (kind_of(c.plugin_name) == 'IMU', c.name))
             self.controllers = list(ctrl)
             self.updated = time.monotonic()
-            self.selected = min(self.selected, max(0, len(self.components) + len(self.lidars) - 1))
+            self.selected = min(self.selected, max(0, len(self.components) + len(self.drivers) - 1))
 
-    def lidar_rate(self, name):
+    def driver_names(self):
+        """The LiDAR and camera rows, in the order shown: LiDARs, then cameras (with self.lock held)."""
+        return sorted(self.drivers, key=lambda n: (self.drivers[n]['kind'] != 'LiDAR', n))
+
+    def rate(self, name):
         now = time.monotonic()
-        return sum(1 for t in self.lidars[name]['times'] if t > now - 2.0) / 2.0
+        return sum(1 for t in self.drivers[name]['times'] if t > now - 2.0) / 2.0
 
     def scan(self, name, start):
-        client = self.create_client(Empty, f'{self.lidars[name]["ns"]}/{"start_scan" if start else "stop_scan"}')
+        client = self.create_client(Empty, f'{self.drivers[name]["ns"]}/{"start_scan" if start else "stop_scan"}')
         try:
             self.call(client, Empty.Request(), timeout=10.0)
         finally:
             self.destroy_client(client)
         return f'{name}: scan {"started" if start else "stopped"}'
 
-    def lidar_port(self, name, take):
-        """lidar_port's take (lock the port, start the driver) or release."""
-        client = self.create_client(Trigger, f'{self.lidars[name]["ns"]}/lidar_port/{"take" if take else "release"}')
+    def driver_port(self, name, take):
+        """driver_port's take ((lock the port and) start the driver) or release."""
+        d = self.drivers[name]
+        client = self.create_client(Trigger, f'{d["ns"]}/{d["node"]}/{"take" if take else "release"}')
         try:
             result = self.call(client, Trigger.Request(), timeout=12.0)
         finally:
             self.destroy_client(client)
         if not result.success:
             raise RuntimeError(result.message)
+        if d['kind'] == 'camera':
+            return f'{name}: ' + ('driver started, images in a few s' if take else
+                                  'driver stopped: realsense-viewer can open it now (a starts it again)')
         return f'{name}: ' + ('driver started, scanning in about 2 s' if take else
                               'port released: tmini_ui.py can open it now (a takes it back)')
 
@@ -277,7 +290,7 @@ class DeviceTui(Node):
             return
         with self.lock:
             comps = list(self.components)
-            lidars = sorted(self.lidars)
+            lidars = self.driver_names()
         if ch in (curses.KEY_UP, ord('w')):
             self.selected = max(0, self.selected - 1)
             return
@@ -291,13 +304,17 @@ class DeviceTui(Node):
             return
         if self.selected >= len(comps):
             name = lidars[self.selected - len(comps)]
-            held = self.lidars[name]['state'] == 'running'
+            held = self.drivers[name]['state'] == 'running'
+            camera = self.drivers[name]['kind'] == 'camera'
             if ch == ord('r'):
-                self.run_action(f"releasing {name}'s port", lambda: self.lidar_port(name, False))
+                self.run_action(f"releasing {name}", lambda: self.driver_port(name, False))
             elif ch == ord('a') and not held:
-                self.run_action(f"taking {name}'s port back", lambda: self.lidar_port(name, True))
+                self.run_action(f"starting {name}'s driver", lambda: self.driver_port(name, True))
             elif ch == ord('d') and not held:
-                self.message = f'{name}: its port is {self.lidars[name]["state"]}, no driver to stop'
+                self.message = f'{name}: its driver is {self.drivers[name]["state"]}, nothing to stop'
+            elif camera:
+                self.message = (f'{name}: running; r stops its driver' if ch == ord('d') else
+                                f'{name}: its driver is running already')
             else:
                 self.run_action(f'{"starting" if ch == ord("a") else "stopping"} {name}\'s scan',
                                 lambda: self.scan(name, ch == ord('a')))
@@ -337,10 +354,10 @@ class DeviceTui(Node):
     def table(self):
         with self.lock:
             comps, ctrls, age = list(self.components), list(self.controllers), time.monotonic() - self.updated
-            lidars = sorted(self.lidars)
+            lidars = self.driver_names()
         lines = [f'device_tui  namespace {self.get_namespace()}  '
                  + (f'updated {age:.0f} s ago' if self.updated else 'asking controller_manager ...')
-                 + ('  (no controller_manager: the LiDARs alone)' if self.has_cm is False else ''),
+                 + ('  (no controller_manager: LiDARs and cameras only)' if self.has_cm is False else ''),
                  f'  {"device":16}{"kind":12}{"port":32}{"state":14}controllers']
         used = set()
         for i, c in enumerate(comps):
@@ -351,17 +368,21 @@ class DeviceTui(Node):
             mark = '>' if i == self.selected else ' '
             lines.append(f'{mark} {c.name:16}{kind_of(c.plugin_name):12}{where:32}{c.state.label:14}{mine}')
         for j, name in enumerate(lidars, len(comps)):
-            port = f'/dev/six_leg/{name}'
-            used.add(os.path.realpath(port))
-            where = f'{port} {"ok" if os.path.exists(port) else "MISSING"}'
-            rate = self.lidar_rate(name)
-            port_state = self.lidars[name]['state']
-            state = (('scanning' if rate > 1.0 else 'stopped') if port_state == 'running' else
-                     {'released': 'released', 'busy': 'port busy', 'missing': 'MISSING'}.get(port_state, port_state))
-            if not self.lidars[name].get('alive'):
+            d = self.drivers[name]
+            rate = self.rate(name)
+            if d['kind'] == 'camera':
+                where, running, what = 'D455 (USB)', ('streaming' if rate > 1.0 else 'waiting'), 'color'
+            else:
+                port = f'/dev/six_leg/{name}'
+                used.add(os.path.realpath(port))
+                where = f'{port} {"ok" if os.path.exists(port) else "MISSING"}'
+                running, what = ('scanning' if rate > 1.0 else 'stopped'), 'scan'
+            state = running if d['state'] == 'running' else {
+                'released': 'released', 'busy': 'port busy', 'missing': 'MISSING'}.get(d['state'], d['state'])
+            if not d.get('alive'):
                 state = "gone"
             mark = '>' if j == self.selected else ' '
-            lines.append(f'{mark} {name:16}{"LiDAR":12}{where:32}{state:14}scan {rate:4.1f} Hz')
+            lines.append(f'{mark} {name:16}{d["kind"]:12}{where:32}{state:14}{what} {rate:4.1f} Hz')
         spare = [p for p in sorted(glob.glob('/dev/six_leg/*')) if os.path.realpath(p) not in used]
         if spare:
             lines += ['', 'Plugged in, not in this stack (restart the stack to use them; a limb also needs its '

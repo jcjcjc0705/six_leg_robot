@@ -4,7 +4,7 @@ project(six_leg_bringup)
 find_package(ament_cmake REQUIRED)
 
 install(DIRECTORY urdf launch DESTINATION share/${PROJECT_NAME})
-install(PROGRAMS scripts/mirror_commands.py scripts/state_monitor.py scripts/stack_info.py scripts/lidar_port.py
+install(PROGRAMS scripts/mirror_commands.py scripts/state_monitor.py scripts/stack_info.py scripts/driver_port.py
         DESTINATION lib/${PROJECT_NAME})
 # A terminal console for every motor, through ros2_control: ros2 run six_leg_bringup joint_tui
 install(PROGRAMS scripts/joint_tui.py DESTINATION lib/${PROJECT_NAME} RENAME joint_tui)
