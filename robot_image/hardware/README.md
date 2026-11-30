@@ -16,6 +16,6 @@
 | `sensors/gp2y0a02_ir` | GP2Y0A02YK0F 紅外線測距 ×6（經 Arduino Mega） | 未實作 |
 | `sensors/mango_x4_hub` | MANGO X4 板（RP2350B）：GPS ×2 和紅外線的集線板 | 未實作 |
 | `sim/isaac_sim_hardware` | Isaac Sim 後端（`hardware:=isaac`） | 可用，test04.usd 驗證 |
-| `udev` | 感測器序列埠的固定名稱 `/dev/six_leg/<名稱>`（`usb_names.py`）；CP210x 轉接板序號重複時換序號（`cp210x_serial.py`）。主機用的工具，不是 ROS 套件，也不在母版裡；每台電腦一份紀錄 `<主機名稱>.json` | 可用，桌機測過 |
+| `udev` | 感測器序列埠的固定名稱 `/dev/six_leg/<名稱>`（`usb_names.py`）；CP210x 轉接板序號重複時換序號（`cp210x_serial.py`）；ASMedia USB 控制器的 PCIe 省電、卡住時重置（`asmedia.py`，`robot.sh` 啟動時關省電）。主機用的工具，不是 ROS 套件，也不在母版裡；每台電腦一份紀錄 `<主機名稱>.json` | 可用，桌機測過 |
 
 更新自母版：複製整個資料夾覆蓋，並更新 `VERSION`。

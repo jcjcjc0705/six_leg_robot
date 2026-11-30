@@ -12,13 +12,23 @@ librealsense 用 libusb 直接開相機，container 是 privileged、掛著 `/de
 
 - 各接 AIPC 一個 USB 3 孔，不經過 hub（ARCHITECTURE.md 10）。
 - 一定要是 USB 3（5000M 以上）。接頭沒插到底，或線只有 USB 2，相機會用 480M 連上：只能用低解析度，而且常常讀不到序號，分不出是哪一台。設備表會說是哪一台、在哪個 USB 孔。
-- PN54 實測：兩台接在同一個 USB 控制器的兩個孔（2-1、2-2），都是 5000M。那個控制器是 ASMedia ASM2142/ASM3142（`0000:62:00.0`），不是 AMD 內建的：兩台的驅動同時重新啟動之後，兩台都對 USB 命令逾時（-110），拔插也救不回來，要重置控制器（見下面）。RealSense 接 ASMedia 常常不穩，建議改接 AMD 的 USB 3 孔（PN54 的 `0000:66:00.4`、`0000:68:00.4`，各一個孔），兩台分開。
-- 控制器卡住時，只重置它（上面只有相機；IMU、LiDAR、USB2CAN 在另一個控制器），不用重開機：
+- **PN54 的孔和控制器**（`lsusb -t` 的 bus；`readlink -f /sys/bus/usb/devices/usb<N>` 看是哪個控制器）：
+
+  | 控制器 | bus | 實際的孔 | 相機 |
+  |---|---|---|---|
+  | AMD `0000:68:00.4` | 7（USB 2）、8（USB 3） | 一個 USB-C | 可以：camera_back 在這裡穩定 30 Hz |
+  | AMD `0000:68:00.0` | 5（USB 2）、6（USB 3） | USB-A：兩個 hub 接 5-2、5-3；6-1 是一個 USB 3 孔 | 可以：camera_front 在 6-1，30 Hz |
+  | ASMedia ASM2142/ASM3142 `0000:62:00.0` | 1（USB 2）、2（USB 3） | 兩個 USB-A | **不要**：見下面 |
+  | AMD `0000:66:00.4` | 3、4 | USB 2 那邊固定掛著一個 Elan 裝置（`04f3:0ca4`），USB 3 那邊還沒用到 | 還沒試 |
+
+  另一個 USB-C（Type-C `port1`）2026-11-30 插相機時連 Type-C 都沒偵測到，換線後才知道是線的問題，還沒用好的線再試。
+- **ASMedia 不穩**：兩台的驅動同時重新啟動、或一台的串流停掉再開，控制器就可能卡住：先是相機的控制指令逾時（-110），或控制器自己的指令出錯（`xhci_hcd 0000:62:00.0: WARN Set TR Deq Ptr cmd failed`），接著相機從 USB 掉了、再也辨識不到（`device descriptor read -110`、`unable to enumerate`），拔插、重開驅動都救不回來，要重置控制器。卡住後插在它上面的其他裝置也認不到（IMU 也是）。PCIe 省電（ASPM L1.1、L1.2）讓它更容易卡，見實測。
+- **PCIe 省電**：`robot.sh`（實機，`both.sh` 接實機時也是）啟動 stack 前執行 `python3 robot_image/hardware/udev/asmedia.py power`：ASMedia 控制器的 L1.1、L1.2 還開著就關掉，到下次開機為止（要 sudo：每次開機後第一次啟動會問密碼；已經關了就不出聲）。
+- **控制器卡住時**（系統紀錄有 `-110`、`unable to enumerate`，ASMedia 孔上的裝置連不上），手動重置所有 ASMedia 控制器，不用重開機：
   ```bash
-  echo 0000:62:00.0 | sudo tee /sys/bus/pci/drivers/xhci_hcd/unbind
-  sleep 2
-  echo 0000:62:00.0 | sudo tee /sys/bus/pci/drivers/xhci_hcd/bind
+  python3 robot_image/hardware/udev/asmedia.py reset
   ```
+  它先列出上面接了哪些裝置，確認後才重置（要 sudo）。上面的裝置會斷線幾秒再回來，相機的驅動會自己重新連線。`asmedia.py` 不帶參數是 TUI：每秒更新每個 ASMedia 控制器的省電、上面接了什麼、系統紀錄裡它最近一次重置後的錯誤（有錯誤就提醒可能卡住了），`p` 關省電、`r` 重置（會問）；`asmedia.py status` 印一次。
 
 ## 哪台是前、哪台是後
 
@@ -82,6 +92,11 @@ PN54，兩台都接 USB 3（5000M），韌體 5.16.0.1，經 `docker/scripts/rob
 - 控制器重置後兩台重新出現，兩個驅動自己找到相機、恢復 30 Hz，stack 沒有重開。
 - 放開、接回一次只做一台時都正常；兩台同時放開再同時接回時，ASMedia 控制器卡住（上面）。重開 stack（兩台同時啟動）時也卡住過一次，之後改成錯開 5 s 啟動。
 - 錯開後第一次啟動（剛重置完控制器）：兩台都到 30 Hz，系統紀錄沒有 USB 錯誤；camera_front 第一次設定影像格式時出了一次 I/O 錯誤，驅動 2 s 內自己重新連上。
+- 2026-11-30，ASMedia 的省電（`/sys/bus/pci/devices/0000:62:00.0/link/l1_1_aspm`、`l1_2_aspm`，PN54 預設 1）：camera_front 接 ASMedia、控制器剛重置，stack 啟動時正常 30 Hz；再用 `camera_port` 的 release、take 反覆重開：
+  - 省電開著：第 1 次就失敗（`Set TR Deq Ptr cmd failed`、`Failed to set UVC probe control: -110`，相機從 USB 掉了，再也辨識不到）。
+  - 關掉 L1.1、L1.2（`echo 0 | sudo tee .../l1_2_aspm .../l1_1_aspm`，重開機後恢復）：前 9 次都成功（接回後 1.1–2.9 s 出第一張影像，28–32 Hz），第 10 次失敗（`UVC_GET_DEF`、`set_xu ... timed out`）；`driver_port` 30 s 後重開驅動，系統也重設了相機，但接著又逾時，控制器卡住。
+  - 所以省電是主要的觸發原因，但關掉後晶片本身還是不穩。
+  - 相機卡在 ASMedia、控制器也卡住時（15:52，省電開著），`driver_port` 的 `watch` 30 s 後重開了驅動，但相機已經不在 USB 上（`serial number ... is NOT found`），重開救不回來，要重置控制器。L1 本身沒有單獨的開關（要 `setpci` 或開機參數 `pcie_aspm=off`），還沒試；也還沒找韌體更新。
 - 2026-11-30：camera_back 已改接 AMD 的 USB-C（bus 8），camera_front 還在 ASMedia（bus 2）。stack 啟動時 camera_front 不回應控制指令（系統紀錄「uvcvideo 2-1:1.0: Failed to query (SET_CUR) UVC control 1 on unit 3: -110」），驅動 16 s 後放棄啟動（「Error starting device」）但沒有結束，一直沒有影像；camera_back 正常 30 Hz。相機沒有從 USB 斷開。之後 `driver_port` 加了 `watch`：用假的驅動測過（逾時設 4 s）：一直不發布的，每次啟動 4 s 後重開；發布了就在 1 s 內取消訂閱，之後停掉也不會被重開；驅動自己結束的照常 2 s 後重開。
 
 ## 校正
@@ -94,8 +109,9 @@ PN54，兩台都接 USB 3（5000M），韌體 5.16.0.1，經 `docker/scripts/rob
 
 ## 要做的
 
-- camera_front 改接到 AMD 的 USB 3 孔（camera_back 已經在 AMD 的 USB-C），再試一次兩台同時放開、接回。
-- 用真的相機看 `watch`：卡在啟動時重開能不能恢復（還是要拔插或重置控制器），正常啟動時不會被誤重開。
+- 兩台都接 AMD：camera_front 已在 AMD 的 USB-A（6-1）；camera_back 暫時在 ASMedia（2-1），要用好的線接回 USB-C（bus 8）。之後再試一次兩台同時放開、接回。
+- 要繼續用 ASMedia 的話：再試關掉 L1、找韌體更新。
+- 用真的相機看 `watch`：正常啟動時不會被誤重開。
 - 裝上機身後：量實際位置，填 urdf 的 `camera_*_xyz`、`camera_*_rpy`（現在是暫定的：前 0.30 m、後 −0.30 m 朝後）；確認 `cameras.yaml` 的前後。
 - 看設定、校正（on-chip calibration、tare）用 Intel 的 `realsense-viewer`（image 裡有）：container 要能開視窗（X11），還沒設定。
 - 地形感知要用時：點雲或深度轉高程圖、濾波（decimation、spatial、temporal），以及 PN54 的 CPU 負載。

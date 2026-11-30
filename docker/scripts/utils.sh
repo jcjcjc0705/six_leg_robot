@@ -212,7 +212,14 @@ main() {
                 fi
             fi
             # Not when this file's services already run here: that's just another shell.
-            [[ -z "$(compose ps -q 2> /dev/null)" ]] && check_ros_domain
+            if [[ -z "$(compose ps -q 2> /dev/null)" ]]; then
+                check_ros_domain
+                # The real robot: an ASMedia USB controller (PN54's) hangs with its PCIe power saving
+                # on; off until the next boot (sudo, once a boot). Starts anyway if it can't.
+                if [[ "${HARDWARE:-}" == real ]]; then
+                    python3 "$REPO_ROOT/robot_image/hardware/udev/asmedia.py" power || true
+                fi
+            fi
 
             if [[ "${1:-}" == "-d" ]]; then      # up -d: start and return, no shell
                 compose up -d
