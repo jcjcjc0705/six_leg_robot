@@ -1,7 +1,7 @@
 #!/bin/bash
 # The MANGO X4 board's firmware, built and flashed in a container (Dockerfile): the host needs docker only.
 #   firmware.sh build             the image if it isn't there, then the firmware: build/<target>.uf2
-#   firmware.sh flash [target]    flash build/<target>.uf2 (default gps_bridge) over USB and start it; the
+#   firmware.sh flash [target]    flash build/<target>.uf2 (default hub) over USB and start it; the
 #                                 board in BOOTSEL, or running our firmware (picotool reboots it into BOOTSEL)
 #   firmware.sh info              what picotool sees on USB
 set -euo pipefail
@@ -25,7 +25,7 @@ case "${1:-}" in
         ;;
     flash)
         image
-        target="${2:-gps_bridge}"
+        target="${2:-hub}"
         [[ -f "$DIR/build/$target.uf2" ]] || { echo "no build/$target.uf2: firmware.sh build first" >&2; exit 1; }
         # Two containers: picotool can reboot our firmware into BOOTSEL, but then can't find the board
         # again (no udev in a container to tell libusb it came back). Already in BOOTSEL: no harm.

@@ -10,6 +10,20 @@ include($ENV{PICO_SDK_PATH}/external/pico_sdk_import.cmake)
 project(mango_x4_hub C CXX ASM)
 pico_sdk_init()
 
+# The firmware: both GPS and the Mega in, packets to the AIPC over USB serial (src/hub.c).
+add_executable(hub src/hub.c src/ubx.c)
+pico_generate_pio_header(hub ${CMAKE_CURRENT_LIST_DIR}/src/uart_tx.pio)
+pico_generate_pio_header(hub ${CMAKE_CURRENT_LIST_DIR}/src/uart_rx.pio)
+target_link_libraries(hub pico_stdlib hardware_pio hardware_uart)
+target_compile_definitions(hub PRIVATE
+    "USBD_MANUFACTURER=\"screamlab\""
+    "USBD_PRODUCT=\"six_leg sensor hub\""      # the SDK keeps 19 characters
+    PICO_STDIO_USB_STDOUT_TIMEOUT_US=10000)     # a host that stops reading stalls the loop 10 ms at most
+target_compile_options(hub PRIVATE -Wall -Wextra)
+pico_enable_stdio_usb(hub 1)
+pico_enable_stdio_uart(hub 0)
+pico_add_extra_outputs(hub)
+
 # Test: the GPS on GP40/41 bridged to USB serial, both ways.
 add_executable(gps_bridge src/gps_bridge.c)
 target_link_libraries(gps_bridge pico_stdlib hardware_uart)
