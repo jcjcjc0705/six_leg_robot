@@ -950,12 +950,12 @@ AIPC USB 3 ── D455（後）
 AIPC USB 3 ── 感測器 hub（有電源、Multi-TT）─┬─ IMU CMP10A（自己的 USB，CP2102）
                                               ├─ ToF SEN0581 ×4（各自的 USB）
                                               ├─ LiDAR T-mini Plus ×2
-                                              └─ MANGO X4 板（RP2350B）─┬─ GPS ×2（I2C0、I2C1 各一）
-                                                                         └─ Arduino Mega（UART1）─ 紅外線 ×6（類比）
+                                              └─ MANGO X4 板（RP2350B）─┬─ GPS ×2（UART：GP40/41、GP42/43）
+                                                                         └─ Arduino Mega（TX1 → GP44）─ 紅外線 ×6（類比）
 AIPC USB 2.0 ── CAN hub（Multi-TT）── USB2CAN ×6（5.6）
 ```
 
-- **只有本來沒有 USB 的小感測器集中到板子。** GPS（UART、I2C）和紅外線（類比，經 Mega）資料少、慢一點沒關係，由 MANGO X4 板用自己的時鐘標時間，整理成一個封包串送給 AIPC，省下轉接器和 USB 裝置。板子的韌體自己寫（原廠韌體是驅動舵機和馬達的），放在 `hardware/sensors/mango_x4_hub`。
+- **只有本來沒有 USB 的小感測器集中到板子。** GPS（UART）和紅外線（類比，經 Mega）資料少、慢一點沒關係，由 MANGO X4 板用自己的時鐘標時間，整理成一個封包串送給 AIPC，省下轉接器和 USB 裝置。板子的韌體自己寫（原廠韌體是驅動舵機和馬達的），放在 `hardware/sensors/mango_x4_hub`。
 - **其他的各自走 USB：**
   - IMU 是 policy 一定要有的輸入，要最短的路徑，也不能因為板子當機一起斷；裝了金屬殼也只能用 USB。
   - ToF 每顆 100×100 深度圖，每秒 10 幀；模組照自己的速度每秒送約 15 幀（沒有新的就重送，約 150 kB；小螢幕輸出要關掉，否則只送得出約 7 幀），4 顆約 4.8 Mbps，板子跟 AIPC 之間（UART 轉 USB）裝不下，大資料也會擋住小資料。驅動是自己寫的 `a010_node.py`（`hardware/sensors/sen0581_tof`），發布深度影像和點雲，同樣由 `driver_port.py`（node `tof_port`）啟動。
@@ -967,7 +967,7 @@ AIPC USB 2.0 ── CAN hub（Multi-TT）── USB2CAN ×6（5.6）
   - D455 不是序列埠，driver 用相機序號分前後；USB2CAN 也照這個命名成 `can_<肢>`（5.6）。
 - **D455 各接 AIPC 一個 10 Gbps 的孔**，不經過 hub。
 - **感測器 hub 一定要有外接電源：** LiDAR 開機瞬間每顆 0.84–1.0 A、運轉 0.34–0.48 A（原廠建議每顆 5 V 1 A），加上 4 顆 ToF，要 4 A 以上；或者 LiDAR 改由機身的 5 V 供電。也要 Multi-TT：ToF 和 USB2CAN 一樣可能是 full-speed 裝置。
-- **Mega 和板子之間：** Mega 是 5 V 邏輯、RP2350 是 3.3 V，Mega 的 TX 到板子的 RX 加電平轉換（或電阻分壓）。兩顆 GPS 的 I2C 位址都固定是 0x42，所以各接一組 I2C。
+- **板子的接法**（`hardware/sensors/mango_x4_hub`）：GPS 模組板只拉出 UART，GPS（上）用硬體 UART1（GP40、GP41），GPS（下）用 PIO 的軟體 UART（GP42、GP43）。Mega 是 5 V 邏輯、RP2350 是 3.3 V，Mega 的 TX1 分壓後接 GP44（PIO UART），只往上送。
 - **GPS 天線離 USB 3 遠一點：** USB 3 的線和 hub 有寬頻雜訊，可能干擾 GPS（1575 MHz）。
 - AIPC（PN54）約有 6 個 USB：前面 2 個 10 Gbps Type-A 加 1 個 Type-C，後面 1 個 USB4、1 個 10 Gbps Type-A、1 個 USB 2.0（依型號），上面用掉 4 個。
 
@@ -1760,7 +1760,7 @@ six_leg_robot/
   - 在那之前訓練的 policy 都沒有這 0.77 kg（2026-11-26 以前的全部）。
 - 站姿：`stand.py`（test04）的站姿讓兩隻手的夾爪也撐在地上，手腕的 4310 被地面推離目標（12，2026-11-24）。真的站姿和 policy 的初始姿勢要不要讓手臂離地，還沒決定。
 - 6 個 USB2CAN 接在同一個 hub、每條 100 Hz 時，延遲和掉幀是否正常；各轉接器的序號是否都不同；USB2CAN 和 ToF（A010）是不是 full-speed 裝置，買到的兩個 hub 是不是 Multi-TT（`lsusb -t`、`lsusb -v`）。
-- MANGO X4 板（RP2350B）的韌體（讀兩顆 GPS、轉送 Mega 的紅外線、標時間、送給 AIPC）還沒寫。RP2350 的腳位能不能直接接 Mega 的 5 V 沒確認，先加電平轉換。
+- MANGO X4 板（RP2350B）的正式韌體（讀兩顆 GPS、轉送 Mega 的紅外線、標時間、送給 AIPC）還沒寫；測試韌體確認了兩顆 GPS 的 UART 兩個方向都通（`mango_x4_hub`）。
 - DM-J4310-2EC（24 V 版）：空載的轉速、摩擦、慣量都量了（12，2026-11-20），到 18 rad/s 都追得上；急加速和急停到 20.7 rad/s 時沒有跳過壓（12，2026-11-26）；持續的大扭矩（堵轉）還沒測。轉子慣量（I_BW 2000 下從指令看的 0.0025 kg·m²）已填進模型包（5.5）。它的 OV 是 32 V（手冊建議值），UV 讀到 15 V，手冊建議 20 V，還沒改。
 - DM-J10010 減速箱：靜摩擦 2.0–2.6 N·m，轉起來以後只剩約 1.0 N·m，0.5–7 rad/s 之間幾乎不隨轉速變（空載、24 V，12，2026-11-20）；48 V 時 9 rad/s 以下約 0.85–1.0 N·m，11 rad/s 起變大，15 rad/s 是 1.2–1.7 N·m（12，2026-11-26；11-18 另外兩顆是 1.7–2.2）。馬達模型的阻尼通道（5.2）表達得了「起動難、轉起來輕」嗎；裝上皮帶後，關節端的 kp 到馬達端要除以 (60/14)² ≈ 18.4，小誤差時出的力夠不夠推開這段靜摩擦。
 - DM 驅動器在加速時少給的扭矩（12，2026-11-24）：電流環沒補反電動勢，從指令看等於慣量是暫存器值的（1 + c / I_BW）倍；I_BW 改成 2000 後約 1.35 倍（5.6）。
