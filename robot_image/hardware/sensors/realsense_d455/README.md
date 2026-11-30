@@ -47,6 +47,7 @@ librealsense 用 libusb 直接開相機，container 是 privileged、掛著 `/de
 - frame：urdf 的 `camera_front_link`（`base_link` 到它的位置），驅動再從它發布光學座標（`camera_front_color_optical_frame`、`camera_front_depth_optical_frame` 等）。
 - 兩台不同時啟動：bringup 讓第二台（camera_back）晚 5 s 啟動（`driver_port.py` 的 `start_delay`，launch 的 `CAMERA_STAGGER`）。PN54 上兩台接同一個 ASMedia 控制器，兩台同時啟動時它卡住過兩次（見「接線」）。
 - 驅動結束後 2 s，`driver_port` 重新啟動它。相機不見再回來（拔插、控制器重置）時，驅動自己會重新連線（`reconnect_timeout` 6 s），不用重開 stack。
+- 驅動卡在啟動時也會重開：每次啟動驅動，`driver_port` 都訂 `color/camera_info`（`watch`），30 s 內沒收到就停掉驅動、2 s 後重新啟動，並發出警告；收到第一個就取消訂閱，之後不再檢查（跑到一半斷掉時，驅動自己會重新連線）。相機啟動時沒回應的話（「Error starting device: set_xu(...) Connection timed out」），驅動不會結束，只是一直不發布。
 - 服務 `/camera_*/camera_port/release`、`/camera_*/camera_port/take`：停掉驅動，讓 `realsense-viewer` 或 `rs-*` 工具開相機；重新啟動驅動。`devices` 裡選那台按 `r`、`a`。librealsense 自己會讓一台相機只給一個程式開，所以這裡不另外上鎖。
 - `state_monitor` 在 diagnostics 為每台發一項（`camera_front`、`camera_back`）：depth 和 color 的頻率和大小，算的是 `camera_info`，不訂影像本身（每秒幾十 MB，會吃 CPU）。低於 20 Hz 是黃色，1 s 沒有新的是灰色，驅動放開了是黃色。
 - Foxglove 的版面（`six_leg_bringup/foxglove/six_leg.json`）右邊有兩台的彩色影像，用 `.../color/image_raw/compressed`：rosbridge 傳原始影像太大，走 Wi-Fi 會塞住。
@@ -81,6 +82,7 @@ PN54，兩台都接 USB 3（5000M），韌體 5.16.0.1，經 `docker/scripts/rob
 - 控制器重置後兩台重新出現，兩個驅動自己找到相機、恢復 30 Hz，stack 沒有重開。
 - 放開、接回一次只做一台時都正常；兩台同時放開再同時接回時，ASMedia 控制器卡住（上面）。重開 stack（兩台同時啟動）時也卡住過一次，之後改成錯開 5 s 啟動。
 - 錯開後第一次啟動（剛重置完控制器）：兩台都到 30 Hz，系統紀錄沒有 USB 錯誤；camera_front 第一次設定影像格式時出了一次 I/O 錯誤，驅動 2 s 內自己重新連上。
+- 2026-11-30：camera_back 已改接 AMD 的 USB-C（bus 8），camera_front 還在 ASMedia（bus 2）。stack 啟動時 camera_front 不回應控制指令（系統紀錄「uvcvideo 2-1:1.0: Failed to query (SET_CUR) UVC control 1 on unit 3: -110」），驅動 16 s 後放棄啟動（「Error starting device」）但沒有結束，一直沒有影像；camera_back 正常 30 Hz。相機沒有從 USB 斷開。之後 `driver_port` 加了 `watch`：用假的驅動測過（逾時設 4 s）：一直不發布的，每次啟動 4 s 後重開；發布了就在 1 s 內取消訂閱，之後停掉也不會被重開；驅動自己結束的照常 2 s 後重開。
 
 ## 校正
 
@@ -92,7 +94,8 @@ PN54，兩台都接 USB 3（5000M），韌體 5.16.0.1，經 `docker/scripts/rob
 
 ## 要做的
 
-- 相機改接到 AMD 的 USB 3 孔（兩台分開），再試一次兩台同時放開、接回。
+- camera_front 改接到 AMD 的 USB 3 孔（camera_back 已經在 AMD 的 USB-C），再試一次兩台同時放開、接回。
+- 用真的相機看 `watch`：卡在啟動時重開能不能恢復（還是要拔插或重置控制器），正常啟動時不會被誤重開。
 - 裝上機身後：量實際位置，填 urdf 的 `camera_*_xyz`、`camera_*_rpy`（現在是暫定的：前 0.30 m、後 −0.30 m 朝後）；確認 `cameras.yaml` 的前後。
 - 看設定、校正（on-chip calibration、tare）用 Intel 的 `realsense-viewer`（image 裡有）：container 要能開視窗（X11），還沒設定。
 - 地形感知要用時：點雲或深度轉高程圖、濾波（decimation、spatial、temporal），以及 PN54 的 CPU 負載。

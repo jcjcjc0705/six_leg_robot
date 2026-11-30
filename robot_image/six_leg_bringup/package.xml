@@ -30,6 +30,7 @@
   <exec_depend>robot_bringup</exec_depend>
   <exec_depend>rosapi</exec_depend>
   <exec_depend>rosbridge_server</exec_depend>
+  <exec_depend>rosidl_runtime_py</exec_depend>
   <exec_depend>sen0581_tof</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>six_leg_description</exec_depend>

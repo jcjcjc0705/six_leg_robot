@@ -26,7 +26,8 @@ lidar:=true requires both, lidar:=false starts neither. Each RealSense D455 pres
 in realsense_d455/config/cameras.yaml) gets a realsense2_camera node (realsense_d455's d455.yaml)
 named after it, under driver_port.py (node camera_port in its namespace): /camera_front/color/image_raw,
 /camera_front/depth/image_rect_raw, their camera_info and compressed images, frames camera_front_link
-and the optical frames the driver publishes from it; camera:= like lidar:=. Each SEN0581 ToF present
+and the optical frames the driver publishes from it; driver_port.py restarts the driver when no
+color/camera_info comes in 30 s after it starts; camera:= like lidar:=. Each SEN0581 ToF present
 (/dev/six_leg/tof_down_left, ...) gets sen0581_tof's a010_node.py named after it, under driver_port.py
 (node tof_port): /tof_down_left/depth/image_raw (16UC1, mm), its camera_info and /tof_down_left/points,
 in frame tof_down_left_optical_frame; tof:= like lidar:=. With LiDARs, cameras or ToFs but no limb and no
@@ -243,11 +244,12 @@ def launch_setup(context):
     def under(name):
         return f'/{namespace}/{name}' if namespace else f'/{name}'
 
-    def driver(node, name, command, lock='', start_delay=0.0):
+    def driver(node, name, command, lock='', start_delay=0.0, watch=''):
         """scripts/driver_port.py running command, in the device's namespace (respawned if it exits)."""
         return Node(package='six_leg_bringup', executable='driver_port.py', name=node,
                     namespace=under(name),
-                    parameters=[{'command': command, 'lock': lock, 'start_delay': float(start_delay)}],
+                    parameters=[{'command': command, 'lock': lock, 'start_delay': float(start_delay),
+                                 'watch': watch}],
                     respawn=True, respawn_delay=2.0, output='both')
     if lidars:
         # The port locked first (the SDK doesn't), then the driver with the shared settings and then
@@ -269,9 +271,10 @@ def launch_setup(context):
         exe = os.path.join(get_package_prefix('realsense2_camera'), 'lib', 'realsense2_camera',
                            'realsense2_camera_node')
         # One at a time, CAMERA_STAGGER s apart: two D455 starting together have hung the USB
-        # controller they share (realsense_d455 README).
+        # controller they share (realsense_d455 README). Restarted when no color/camera_info comes as
+        # it starts: the driver stays up, publishing nothing, when its camera doesn't answer then.
         for k, (name, serial) in enumerate(cameras):
-            extra.append(driver('camera_port', name, start_delay=k * CAMERA_STAGGER, command=[
+            extra.append(driver('camera_port', name, start_delay=k * CAMERA_STAGGER, watch='color/camera_info', command=[
                 exe, '--ros-args', '-r', f'__node:={name}', '-r', f'__ns:=/{namespace}' if namespace else '__ns:=/',
                 '--params-file', d455, '-p', f'camera_name:={name}', '-p', f"serial_no:='{serial}'"]))
     if tofs:

@@ -9,6 +9,13 @@ realsense2_camera) and one per ToF (node tof_port, a010_node.py), in the device'
 command: the driver and its arguments, run as a child process; it restarts 2 s after it exits.
 start_delay: s to wait before starting it the first time. The two D455 share a USB controller (an
 ASMedia one on PN54) that has hung when both drivers started at once; the launch staggers them.
+watch: a topic (relative to the namespace) the driver publishes once it is up, of watch_type: if
+none comes in watch_timeout s after the driver starts, it is stuck starting and is restarted. Only
+while it starts: after the first one the subscription goes, and a driver that stops publishing
+later is left alone (realsense2_camera reconnects to its camera by itself). realsense2_camera stays
+up, publishing nothing, when its camera doesn't answer while it starts (the ASMedia controller
+again: "set_xu ... Connection timed out"), so the launch watches color/camera_info for the cameras.
+Empty: not watched.
 lock: a serial port to hold an exclusive flock on while the driver runs, taken before it starts.
 YDLidar-SDK opens its port without any lock, so another program could open it too and each would get
 part of the bytes; this is the same lock as hw_transport::SerialPort and pyserial's exclusive=True
@@ -33,7 +40,8 @@ import time
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
+from rosidl_runtime_py.utilities import get_message
 from std_msgs.msg import String
 from std_srvs.srv import Trigger
 
@@ -48,6 +56,9 @@ class DriverPort(Node):
         self.command = [c for c in self.declare_parameter('command', ['']).value if c]
         self.port = self.declare_parameter('lock', '').value
         start_delay = float(self.declare_parameter('start_delay', 0.0).value)
+        self.watch = self.declare_parameter('watch', '').value
+        self.watch_type = get_message(self.declare_parameter('watch_type', 'sensor_msgs/msg/CameraInfo').value)
+        self.watch_timeout = float(self.declare_parameter('watch_timeout', 30.0).value)
         if not self.command:
             raise RuntimeError('driver_port: the command parameter is required')
         self.label = self.port or f'{self.get_namespace()} ({os.path.basename(self.command[0])})'
@@ -58,6 +69,9 @@ class DriverPort(Node):
         self.next_try = 0.0
         self.next_start = time.monotonic() + start_delay
         self.state = None
+        self.started = 0.0          # when the driver last started
+        self.starting = False       # started, and nothing on watch yet
+        self.sub = None             # on watch, while it starts
         self.pub = self.create_publisher(String, '~/state', STATE_QOS)
         self.create_service(Trigger, '~/release', self.on_release)
         self.create_service(Trigger, '~/take', self.on_take)
@@ -114,6 +128,20 @@ class DriverPort(Node):
     # ---------------- the driver
     def start_driver(self):
         self.proc = subprocess.Popen(self.command, start_new_session=True)
+        self.started = time.monotonic()
+        if self.watch:
+            self.starting = True
+            if self.sub is None:
+                self.sub = self.create_subscription(self.watch_type, self.watch, self.on_watch,
+                                                    qos_profile_sensor_data)
+
+    def on_watch(self, _msg):
+        self.starting = False       # it's up: tick drops the subscription
+
+    def stuck(self, now):
+        """Whether the running driver is stuck starting: nothing on watch watch_timeout s after it started."""
+        return (self.starting and self.proc is not None and self.proc.poll() is None and
+                now - self.started > self.watch_timeout)
 
     def stop_driver(self):
         proc, self.proc = self.proc, None
@@ -156,6 +184,14 @@ class DriverPort(Node):
                                       f'restarting it in {RESTART_DELAY:g} s')
             self.proc = None
             self.next_start = now + RESTART_DELAY
+        if self.sub is not None and not self.starting:
+            self.destroy_subscription(self.sub)
+            self.sub = None
+        if self.stuck(now):
+            self.get_logger().warning(f'{self.label}: nothing on {self.watch} {self.watch_timeout:g} s after the '
+                                      f'driver started; restarting it in {RESTART_DELAY:g} s')
+            self.stop_driver()
+            self.next_start = time.monotonic() + RESTART_DELAY
         if self.proc is None and now >= self.next_start:
             self.start_driver()
         self.set_state('running', 'locked; driver running' if self.state in ('busy', 'missing') else None)
