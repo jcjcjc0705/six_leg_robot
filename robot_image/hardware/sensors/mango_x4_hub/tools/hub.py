@@ -122,7 +122,7 @@ def ir(payload: bytes) -> dict:
 
 
 def find_port() -> Optional[str]:
-    for pattern in ('/dev/six_leg/sensor_hub', '/dev/serial/by-id/*screamlab_six_leg_sensor_hub*',
+    for pattern in ('/dev/six_leg/mango_board', '/dev/serial/by-id/*screamlab_six_leg_sensor_hub*',
                     '/dev/serial/by-id/*Raspberry_Pi_Pico*'):
         found = sorted(glob.glob(pattern))
         if found:

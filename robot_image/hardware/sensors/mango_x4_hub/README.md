@@ -20,7 +20,7 @@ Arduino Mega TX1 ── 分壓 ── GP44 RX（PIO）────────�
   - UART0（GP28、GP29，18 號）：跟板上 8 號 USB-C 的 USB 轉串列晶片共用線，接感測器會兩邊同時驅動。
   - PH2.0 的兩個 I2C 座（6、7 號）是同一條 I2C1。
 - **Mega**：TX1（D18）經 1 kΩ、2 kΩ 分壓（5 V → 3.3 V）接 GP44，只往上送；GND 共地；Mega 的 5 V 腳和六顆紅外線由板子的 5 V 電源輸出（15 號，5 V 6 A）供電。燒 Mega 的程式時拔掉這條 5 V，用 Mega 自己的 USB；兩個 5 V 不能同時接（`gp2y0a02_ir`）。
-- **接主機用 25 號 USB-C**（RP2350 本身的 USB，說明書的「USB 程式上傳接口」）：正式韌體是 `2e8a:0009 screamlab six_leg sensor hub`，序號是晶片的唯一 ID，PN54 這塊是 `/dev/serial/by-id/usb-screamlab_six_leg_sensor_hub_0127F971E5D2B736-if00`。8 號（UART0）不用。
+- **接主機用 25 號 USB-C**（RP2350 本身的 USB，說明書的「USB 程式上傳接口」）：正式韌體是 `2e8a:0009 screamlab six_leg sensor hub`，序號是晶片的唯一 ID，PN54 這塊是 `0127F971E5D2B736`，`usb_names.py` 依序號命名成 `/dev/six_leg/mango_board`（`tools/hub.py` 先找這個名稱）。8 號（UART0）不用。
 - **只放沒有 USB 的小感測器。** IMU、ToF、LiDAR、D455 各自走 USB：IMU 要最短的路徑，也不能因為板子當機一起斷；ToF 的資料量板子跟 AIPC 之間裝不下。
 
 ## 韌體（`firmware/`）
@@ -98,9 +98,8 @@ python3 tools/hub.py --ir           # 即時看六路紅外線的電壓，Ctrl-C
 
 ## 要做的
 
-- 用 `robot_image/hardware/udev/usb_names.py` 依序號把板子命名成 `/dev/six_leg/sensor_hub`（`tools/hub.py` 先找這個名稱）。
 - **AIPC 端的 driver node**（不用 ros2_control：沒有要跟關節同一個週期讀的東西）：
-  - 讀 `/dev/six_leg/sensor_hub`，解析用 `tools/hub.py`。
+  - 讀 `/dev/six_leg/mango_board`，解析用 `tools/hub.py`。
   - 啟動時要版本，協定版本對不上就拒絕啟動。
   - 把板子的時鐘對到 AIPC 的時鐘（收到時間減板子時間的最小值，跟 `experiment_start` 估時鐘偏差的做法一樣）。
   - GPS：每顆一個 namespace，發 `sensor_msgs/NavSatFix`。
