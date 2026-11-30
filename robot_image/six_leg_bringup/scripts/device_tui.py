@@ -28,8 +28,8 @@ Keys:
   On a LiDAR: a starts its scan (the driver's start_scan), or after r takes the port back and starts
   the driver; d stops the scan (stop_scan: the motor stops too, the port stays held); r stops the
   driver and lets go of the port, for tmini_ui.py.
-  On a camera or ToF: r stops its driver, so realsense-viewer, rs-* tools or a010.py can open it; a
-  starts it again.
+  On a camera or ToF: r stops its driver, so realsense-viewer, rs-* tools, a010.py or a010_ui.py can
+  open it; a starts it again.
   q        quit
 Starting a DM limb enables its motors (zero gains until a controller commands); stopping or
 releasing it disables them, so a loaded joint drops: both ask first. Starting any device while a DM
@@ -209,7 +209,7 @@ class DeviceTui(Node):
                                   'driver stopped: realsense-viewer can open it now (a starts it again)')
         if d['kind'] == 'ToF':
             return f'{name}: ' + ('driver started, frames in about 1 s' if take else
-                                  'driver stopped, port free: a010.py can open it now (a starts it again)')
+                                  'driver stopped, port free: a010_ui.py can open it now (a starts it again)')
         return f'{name}: ' + ('driver started, scanning in about 2 s' if take else
                               'port released: tmini_ui.py can open it now (a takes it back)')
 

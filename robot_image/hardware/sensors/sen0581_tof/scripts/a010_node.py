@@ -7,9 +7,11 @@ named after it, under six_leg_bringup's driver_port.py.
 
 Topics (private, so /<name>/...):
   ~/depth/image_raw    sensor_msgs/Image 16UC1, mm (0: no distance)
-  ~/depth/camera_info  sensor_msgs/CameraInfo: focal lengths from the data sheet's field of view (70 x 60
-                       deg), no distortion; not calibrated
-  ~/points             sensor_msgs/PointCloud2 x y z (float32, m), only the pixels with a distance
+  ~/depth/camera_info  sensor_msgs/CameraInfo: the module's own lens (AT+COEFF?, scaled to a binned
+                       image), no distortion (the module's is all 0); without an answer, the data
+                       sheet's field of view (70 x 60 deg)
+  ~/points             sensor_msgs/PointCloud2 x y z (float32, m), only the pixels with a distance, along
+                       the same lens's rays
   ~/depth/colored      sensor_msgs/Image rgb8: the depth in colours to look at (turbo: near red, far blue,
                        over color_range; black: no distance). A 16-bit image in mm looks black in a
                        viewer that spreads 0-65535 over black to white.
@@ -17,10 +19,12 @@ Topics (private, so /<name>/...):
 All in frame_id, an optical frame (z forward, x right, y down). The pixel value is taken as the depth
 along z (not the range along the ray); stamp: when the frame arrived.
 
-It opens the port exclusively (a010.py), sets ISP on, BINN, UNIT and FPS from its parameters and turns
-the USB output on (DISP's USB bit; the LCD bit as it was); the module keeps these until it loses power.
-When the port goes away or nothing comes for 3 s it closes it and tries again every 2 s. On exit it
-turns the USB output off.
+It opens the port exclusively (a010.py), reads the lens, sets ISP on, BINN, UNIT and FPS from its
+parameters and turns the USB output on and the LCD output off (lcd: true leaves it on; with it on the
+module sends far fewer frames, README); the module keeps these until it loses power. The module
+sends at its own pace (about 15/s) and sends the latest frame again when FPS gives it no new one:
+only the first of each frame id is published, FPS frames a second. When the port goes away or no
+new frame comes for 3 s it closes it and tries again every 2 s. On exit it turns the USB output off.
 """
 import os
 import sys
@@ -51,6 +55,7 @@ class A010Node(Node):
         self.binn = int(p('binn', 1))
         self.fps = int(p('fps', 10))
         self.unit = int(p('unit', 0))
+        self.lcd = bool(p('lcd', False))
         self.cloud = bool(p('point_cloud', True))
         near, far = (float(v) for v in p('color_range', [a010.RANGE_MIN, a010.RANGE_MAX]))
         if not self.port:
@@ -64,8 +69,9 @@ class A010Node(Node):
         self.pub_colour = self.create_publisher(Image, '~/depth/colored', qos_profile_sensor_data)
         mm = [0 if v is None else int(round(v * 1000)) for v in a010.lut(self.unit)]
         self.lut_mm = np.array(mm, dtype=np.uint16)
-        self.lut_rgb = colour_lut(a010.lut(self.unit), near, far)
-        self.rays = {}              # (rows, cols) -> (x/z, y/z) per pixel
+        self.lut_rgb = np.array(a010.colour_lut(a010.lut(self.unit), near, far), dtype=np.uint8)
+        self.rays = {}              # (rows, cols) -> (x/z, y/z) per pixel, for self.lens
+        self.lens = None            # a010.Lens; None: the data sheet's field of view
         self.tof = a010.A010()
         self.stop = threading.Event()
         self.context.on_shutdown(self.stop.set)     # before rclpy stops: no publishing after it
@@ -77,13 +83,25 @@ class A010Node(Node):
         tof = self.tof
         tof.open(self.port)
         before = tof.settings()
+        try:
+            lens = tof.lens()
+        except a010.ToFError:
+            lens = None
+        if lens is None:
+            self.get_logger().warning(f'{self.port}: no lens from AT+COEFF?; using the data sheet\'s field of view')
+        elif any(lens.raw.get(k) for k in ('k1', 'k2', 'k3', 'k4_p1', 'k5_p2', 'skew')):
+            self.get_logger().warning(f'{self.port}: the module has a distortion, not used: {lens.raw}')
+        if lens != self.lens:
+            self.lens, self.rays = lens, {}
         for key, value in (('ISP', 1), ('BINN', self.binn), ('UNIT', self.unit), ('FPS', self.fps)):
             if before.get(key) != value:
                 tof.set(key, value)
-        tof.usb_output(True)
-        self.get_logger().info(f'{self.port}: {a010.BINNING[self.binn]}x{a010.BINNING[self.binn]} at '
-                               f'{self.fps}/s, UNIT {self.unit}; was ' +
-                               ', '.join(f'{k} {v}' for k, v in before.items()))
+        tof.usb_output(True, lcd=self.lcd)
+        n = a010.BINNING[self.binn]
+        self.get_logger().info(
+            f'{self.port}: {n}x{n}, FPS {self.fps}, UNIT {self.unit}, LCD {"on" if self.lcd else "off"}; lens ' +
+            (f'fx {lens.fx:.2f} fy {lens.fy:.2f} centre {lens.cx:.2f} {lens.cy:.2f}' if lens else 'from the data sheet') +
+            '; was ' + ', '.join(f'{k} {v}' for k, v in before.items()))
 
     def run(self):
         warned = False
@@ -98,18 +116,20 @@ class A010Node(Node):
                 self.stop.wait(RETRY)
                 continue
             warned = False
-            last = time.monotonic()
+            last = fresh = time.monotonic()     # host time of the last frame read, of the last new one
+            last_id = None
             while not self.stop.is_set():
                 frames = self.tof.frames_after(last, 0.5)
                 if frames:
-                    for f in frames:
+                    for f in a010.new_frames(frames, last_id):     # not the ones sent again
                         if self.stop.is_set():
                             break
                         self.publish(f)
-                    last = frames[-1].t
-                elif self.tof.reader_error or time.monotonic() - last > SILENT:
+                        fresh = f.t
+                    last, last_id = frames[-1].t, frames[-1].frame_id
+                if self.tof.reader_error or time.monotonic() - fresh > SILENT:
                     self.get_logger().warning(f'{self.port}: ' + (self.tof.reader_error or
-                                              f'no frame for {SILENT:g} s') + '; starting over')
+                                              f'no new frame for {SILENT:g} s') + '; starting over')
                     break
             self.tof.close()
             self.stop.wait(RETRY if not self.stop.is_set() else 0)
@@ -137,7 +157,7 @@ class A010Node(Node):
                       data=depth.tobytes())
         image.header.stamp, image.header.frame_id = stamp, self.frame_id
         self.pub_image.publish(image)
-        fx, fy, cx, cy = a010.intrinsics(f.rows, f.cols)
+        fx, fy, cx, cy = a010.intrinsics(f.rows, f.cols, self.lens)
         info = CameraInfo(height=f.rows, width=f.cols, distortion_model='plumb_bob', d=[0.0] * 5,
                           k=[fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0],
                           r=[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
@@ -156,7 +176,7 @@ class A010Node(Node):
     def publish_cloud(self, f, depth, header):
         key = (f.rows, f.cols)
         if key not in self.rays:
-            fx, fy, cx, cy = a010.intrinsics(f.rows, f.cols)
+            fx, fy, cx, cy = a010.intrinsics(f.rows, f.cols, self.lens)
             v, u = np.mgrid[0:f.rows, 0:f.cols]
             self.rays[key] = ((u - cx) / fx, (v - cy) / fy)
         rx, ry = self.rays[key]
@@ -169,26 +189,6 @@ class A010Node(Node):
                                     for i, n in enumerate('xyz')])
         cloud.header = header
         self.pub_cloud.publish(cloud)
-
-
-def turbo(x):
-    """Google's Turbo colour map (its polynomial fit), x in 0..1 -> r, g, b in 0..1."""
-    x = np.clip(x, 0.0, 1.0)
-    r = 0.13572138 + x * (4.61539260 + x * (-42.66032258 + x * (132.13108234 + x * (-152.94239396 + x * 59.28637943))))
-    g = 0.09140261 + x * (2.19418839 + x * (4.84296658 + x * (-14.18503333 + x * (4.27729857 + x * 2.82956604))))
-    b = 0.10667330 + x * (12.64194608 + x * (-60.58204836 + x * (110.36276771 + x * (-89.90310912 + x * 27.34824973))))
-    return np.clip(np.stack([r, g, b], axis=-1), 0.0, 1.0)
-
-
-def colour_lut(lut_m, near, far):
-    """Pixel value -> rgb8: near red, far blue, no distance black. Turbo from 0.1 to 0.95 only: its
-    ends are nearly black, which would look like no distance."""
-    out = np.zeros((256, 3), dtype=np.uint8)
-    for p, m in enumerate(lut_m):
-        if m is not None:
-            x = 0.95 - 0.85 * np.clip((m - near) / (far - near), 0.0, 1.0)
-            out[p] = (turbo(np.array(x)) * 255).astype(np.uint8)
-    return out
 
 
 def main():

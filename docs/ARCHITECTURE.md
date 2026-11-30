@@ -944,7 +944,7 @@ AIPC USB 2.0 ── CAN hub（Multi-TT）── USB2CAN ×6（5.6）
 - **只有本來沒有 USB 的小感測器集中到板子。** GPS（UART、I2C）和紅外線（類比，經 Mega）資料少、慢一點沒關係，由 MANGO X4 板用自己的時鐘標時間，整理成一個封包串送給 AIPC，省下轉接器和 USB 裝置。板子的韌體自己寫（原廠韌體是驅動舵機和馬達的），放在 `hardware/sensors/mango_x4_hub`。
 - **其他的各自走 USB：**
   - IMU 是 policy 一定要有的輸入，要最短的路徑，也不能因為板子當機一起斷；裝了金屬殼也只能用 USB。
-  - ToF 每顆 100×100 深度圖，USB 實測一秒約 100 kB，所以 100×100 是每秒 10 幀；4 顆約 3.2 Mbps，板子跟 AIPC 之間（UART 轉 USB）裝不下，大資料也會擋住小資料。驅動是自己寫的 `a010_node.py`（`hardware/sensors/sen0581_tof`），發布深度影像和點雲，同樣由 `driver_port.py`（node `tof_port`）啟動。
+  - ToF 每顆 100×100 深度圖，每秒 10 幀；模組照自己的速度每秒送約 15 幀（沒有新的就重送，約 150 kB；小螢幕輸出要關掉，否則只送得出約 7 幀），4 顆約 4.8 Mbps，板子跟 AIPC 之間（UART 轉 USB）裝不下，大資料也會擋住小資料。驅動是自己寫的 `a010_node.py`（`hardware/sensors/sen0581_tof`），發布深度影像和點雲，同樣由 `driver_port.py`（node `tof_port`）啟動。
   - LiDAR、D455 有現成的驅動。LiDAR 用 YDLIDAR 官方的 `ydlidar_ros2_driver`，Jazzy 沒有 apt 套件，機器人 image 從原始碼建（固定 commit）；每顆一個 node，`/lidar_up/scan`、`/lidar_down/scan`，10 Hz（`hardware/sensors/ydlidar_tmini_plus`）。它的 SDK 開序列埠時不上鎖，所以由 `six_leg_bringup` 的 `driver_port.py`（node `lidar_port`）先鎖住序列埠（flock，跟 `hw_transport::SerialPort` 一樣）再啟動驅動，結束了 2 s 後重開；`devices` 的 `r` 讓它停掉驅動、放開序列埠，給 `tmini_ui.py` 用。D455 用 Intel 的 `realsense2_camera`（Jazzy 有 apt 套件），每台一個 node，`/camera_front/...`、`/camera_back/...`，depth 和 color 848×480、30 Hz，依相機序號分前後（`hardware/sensors/realsense_d455`）；同樣由 `driver_port.py`（node `camera_port`）啟動，`r` 停掉驅動給 `realsense-viewer` 用。
 - **時間同步不靠集中：** IMU 在 controller_manager 的迴圈裡跟關節狀態同一個週期讀；D455 有硬體時間戳記；LiDAR 每圈 6–12 Hz，差幾 ms 沒有影響。真的要更準時，用 GPS 的 PPS 或觸發線。
 - **序列埠的固定名稱：** 感測器的 `ttyUSB*`、`ttyACM*` 由 `robot_image/hardware/udev/usb_names.py` 固定成 `/dev/six_leg/<名稱>`（udev 的 symlink）。
