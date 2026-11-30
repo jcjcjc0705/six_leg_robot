@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """DFRobot SEN0581 = Sipeed MaixSense-A010 3D ToF over USB: the library behind a010_ui.py and the driver.
 
-    python3 a010.py --port /dev/six_leg/tof_down_left [--seconds 3]     settings, then frames (USB output on
-                                                                         only while it runs)
+    python3 a010.py --port /dev/six_leg/tof_down_left [--seconds 3]     settings, then frames (USB output and
+                                                                         ISP on only while it runs)
 
 USB: the module shows up as an FT2232 (0403:6010, "SIPEED Meta Sense Lite"), two serial ports; the
 first (interface 00) talks, the second does nothing. The baud rate set on the port makes no
@@ -21,8 +21,8 @@ Info: command, output mode, sensor temperature, driver temperature, exposure (4 
 reserved, rows, cols, frame id (u16 LE, 12 bits), ISP version, reserved. A pixel p is a distance:
 UNIT 0: (p / 5.1)^2 mm (finer up close); UNIT u: p * u mm. p = 0 and p = 255 carry no distance.
 
-Measured (PN54, 2026-11-30, 100x100): the module sends frames at its own pace, about 15/s with only
-DISP's USB bit (about 150 kB/s), about 6.9/s with the LCD bit on too (10/s on 2026-11-28). FPS sets
+Measured (PN54, 2026-11-30, 100x100): the module sends frames at its own pace, 15-22/s with only
+DISP's USB bit (15/s is about 150 kB/s), about 6.9/s with the LCD bit on too (10/s on 2026-11-28). FPS sets
 how many it takes: fewer than it sends, and it sends the latest again (the same frame id, sometimes
 with the top 20-odd rows already the next frame's: new_frames drops these); more, and the rest are
 lost (frame ids). So with the LCD output off: FPS 10 gives 10 new frames/s, FPS 15 15, none lost.
@@ -565,8 +565,13 @@ def main():
             print(f'lens (AT+COEFF?, 100x100): fx {lens.fx:.2f}, fy {lens.fy:.2f}, centre {lens.cx:.2f}, '
                   f'{lens.cy:.2f}')
         disp = s['DISP']
+        if s['ISP'] != 1:
+            tof.set('ISP', 1)                # off when no driver runs; frames in 1-2 s
+            time.sleep(2.0)
         tof.usb_output(True)
         frames = tof.wait_frames(1000, args.seconds)
+        if s['ISP'] != 1:
+            tof.set('ISP', s['ISP'])         # as it was
         if disp is not None:
             tof.set('DISP', disp)            # as it was
         if len(frames) < 2:

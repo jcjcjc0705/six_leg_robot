@@ -208,7 +208,7 @@ class DeviceTui(Node):
             return f'{name}: ' + ('driver started, images in a few s' if take else
                                   'driver stopped: realsense-viewer can open it now (a starts it again)')
         if d['kind'] == 'ToF':
-            return f'{name}: ' + ('driver started, frames in about 1 s' if take else
+            return f'{name}: ' + ('driver started, frames in 1-2 s' if take else
                                   'driver stopped, port free: a010_ui.py can open it now (a starts it again)')
         return f'{name}: ' + ('driver started, scanning in about 2 s' if take else
                               'port released: tmini_ui.py can open it now (a takes it back)')

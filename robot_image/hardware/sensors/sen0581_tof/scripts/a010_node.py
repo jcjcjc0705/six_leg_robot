@@ -24,7 +24,8 @@ parameters and turns the USB output on and the LCD output off (lcd: true leaves 
 module sends far fewer frames, README); the module keeps these until it loses power. The module
 sends at its own pace (about 15/s) and sends the latest frame again when FPS gives it no new one:
 only the first of each frame id is published, FPS frames a second. When the port goes away or no
-new frame comes for 3 s it closes it and tries again every 2 s. On exit it turns the USB output off.
+new frame comes for 3 s it closes it and tries again every 2 s. On exit it turns the USB output and
+ISP off: the IR stops (less power and heat while the stack is down); the next start turns it on.
 """
 import os
 import sys
@@ -140,6 +141,7 @@ class A010Node(Node):
         try:
             self.tof.open(self.port)
             self.tof.usb_output(False)
+            self.tof.set('ISP', 0)
         except a010.ToFError:
             pass
         self.tof.close()

@@ -13,8 +13,8 @@ robot's config file (config/a010.yaml, the same for every ToF; from the repo onl
 has to be rebuilt to use it); saving frames; and a flat-wall check: is a pixel value the depth
 along z or the distance along its ray, and how far is the wall from a tape measure's.
 
-Connecting turns the USB output on (and ISP, if it was off); disconnecting puts the USB output
-back as it was. The port is opened exclusively: with the stack running, first, in its shell,
+Connecting turns the USB output on (and ISP, if it was off: the driver turns it off on exit);
+disconnecting puts both back as they were. The port is opened exclusively: with the stack running, first, in its shell,
 `devices`, select the ToF, r; afterwards a starts its driver again.
 """
 
@@ -209,7 +209,8 @@ STRINGS: Dict[str, tuple] = {
     "log_lost": ("connection lost: {e}", "連線中斷：{e}"),
     "log_started": ("USB output on: frames coming", "USB 輸出已打開：開始收影像"),
     "log_stopped": ("USB output off", "USB 輸出已關閉"),
-    "log_restored": ("disconnected; USB output put back {s}", "已斷線；USB 輸出改回{s}"),
+    "log_restored": ("disconnected; as before connecting: USB output {u}, ISP {i}",
+                     "已斷線；改回連線前的樣子：USB 輸出{u}、ISP {i}"),
     "log_disconnected": ("disconnected", "已斷線"),
     "log_set": ("set: {c}", "已設定：{c}"),
     "log_nothing": ("nothing changed", "沒有要改的"),
@@ -401,7 +402,7 @@ class MainWindow(QMainWindow):
         self.tof = A010()
         self.module: Dict[str, Optional[int]] = {}      # the settings last read
         self.lens = None                                # a010.Lens, or None: the data sheet's view
-        self._disp0: Optional[int] = None               # DISP when connected, put back on disconnect
+        self._before: Optional[Tuple[int, int]] = None  # (DISP, ISP) when connected, put back on disconnect
         self.lut_m = lut(0)
         self.lut_np = np.array([np.nan if m is None else m for m in self.lut_m])
         self._workers: list = []
@@ -790,22 +791,21 @@ class MainWindow(QMainWindow):
     def toggle_connect(self):
         tof = self.tof
         if tof.is_open:
-            disp0 = self._disp0
+            before = self._before
 
             def task():
-                restored = None
-                if disp0 is not None:
+                put = None
+                if before is not None:
                     try:
-                        restored = bool(disp0 & DISP_USB)
-                        tof.usb_output(restored)
+                        put = self._put_back(before)
                     except ToFError:
-                        restored = None
+                        put = None
                 tof.close()
-                return restored
+                return put
 
-            def done(restored):
-                self.log(tr("log_disconnected") if restored is None else
-                         tr("log_restored", s=tr("on") if restored else tr("off")))
+            def done(put):
+                self.log(tr("log_disconnected") if put is None else
+                         tr("log_restored", u=tr("on") if put[0] else tr("off"), i=put[1]))
                 self.update_conn()
                 self._show_device()
             self.run_async(task, on_done=done)
@@ -822,16 +822,24 @@ class MainWindow(QMainWindow):
                 lens = tof.lens()
             except ToFError:
                 lens = None
-            disp0 = s.get("DISP")
-            if s.get("ISP") != 1:
+            before = (s["DISP"], s["ISP"])
+            if s["ISP"] != 1:
                 tof.set("ISP", 1)
             tof.usb_output(True)
-            return tof.settings(), lens, disp0
+            return tof.settings(), lens, before
         self.run_async(task, on_done=self._connected)
 
+    def _put_back(self, before) -> Tuple[bool, int]:
+        """The USB output and ISP as they were when connected: -> (USB output on, ISP)."""
+        disp0, isp0 = before
+        self.tof.usb_output(bool(disp0 & DISP_USB))
+        if self.tof.get("ISP") != isp0:
+            self.tof.set("ISP", isp0)
+        return bool(disp0 & DISP_USB), isp0
+
     def _connected(self, result):
-        s, lens, disp0 = result
-        self._disp0 = disp0
+        s, lens, before = result
+        self._before = before
         self.lens = lens
         self._set_module(s)
         self.log(tr("log_connected", s=settings_text(s)))
@@ -1199,8 +1207,8 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         try:
-            if self.tof.is_open and self._disp0 is not None:
-                self.tof.usb_output(bool(self._disp0 & DISP_USB))
+            if self.tof.is_open and self._before is not None:
+                self._put_back(self._before)
         except Exception:
             pass
         try:

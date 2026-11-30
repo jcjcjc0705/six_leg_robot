@@ -52,7 +52,7 @@ DFRobot SEN0581 3D ToF ×4（上下各 2，左右各一，照地板），補深�
 
 像素值 0 和 255 沒有距離。
 
-模組照自己的速度送影像：100×100 時，只開 USB 每秒約 15 幀（約 150 kB），小螢幕也開著時約 7 幀。沒有新的一幀時，它把最新那幀再送一次，幀編號一樣，有時最上面 20 多列已經是下一幀的（像是送到一半被蓋掉）。所以收到的幀要用幀編號去掉重送的（`a010.py` 的 `new_frames`）。
+模組照自己的速度送影像：100×100 時，只開 USB 每秒約 15–22 幀（不固定，15 幀約 150 kB），小螢幕也開著時約 7 幀。沒有新的一幀時，它把最新那幀再送一次，幀編號一樣，有時最上面 20 多列已經是下一幀的（像是送到一半被蓋掉）。所以收到的幀要用幀編號去掉重送的（`a010.py` 的 `new_frames`）。
 
 ## 在 stack 裡
 
@@ -69,7 +69,7 @@ DFRobot SEN0581 3D ToF ×4（上下各 2，左右各一，照地板），補深�
 - `/tof_down_left/points`：`sensor_msgs/PointCloud2`（x y z，m），只有有距離的點，方向用同樣的鏡頭參數；有人訂閱時才算。
 - `/tof_down_left/depth/colored`：`sensor_msgs/Image` rgb8，給人看的彩色深度：近的紅、遠的藍（`color_range` 0.2–2.5 m，turbo 色表），沒有距離的是黑色；有人訂閱時才算。16 位元、單位 mm 的深度影像在 Foxglove 會是全黑的：它把 0–65535 對到黑到白，1 m 只有 1000。
 - frame 是 `tof_down_left_optical_frame`（z 朝前、x 朝右、y 朝下），掛在 urdf 的 `tof_down_left`（x 沿鏡頭）下面。像素值當成沿 z 的深度，不是沿光線的距離（還沒用平牆檢查驗證）。
-- 驅動啟動時讀鏡頭參數，設 `ISP 1`、`BINN`、`UNIT`、`FPS`，打開 USB 輸出、關掉小螢幕輸出（`lcd: true` 時保留；UART 位元維持原樣）；結束時關掉 USB 輸出。這些設定斷電前都會留著。
+- 驅動啟動時讀鏡頭參數，設 `ISP 1`、`BINN`、`UNIT`、`FPS`，打開 USB 輸出、關掉小螢幕輸出（`lcd: true` 時保留；UART 位元維持原樣）；結束時關掉 USB 輸出和 ISP：紅外線停掉，stack 關著時省電、降溫，下次啟動再打開（ISP 關著時第一幀約 1.5 s 才到）。這些設定斷電前都會留著。
 - 每個幀編號只發第一個（去掉模組重送的），所以每秒發 `fps` 幀。
 - 序列埠不見或 3 秒沒有新的幀時，關掉序列埠，每 2 秒重試；驅動自己結束的話，`driver_port` 2 秒後重開它。
 - 驅動自己用獨佔的方式開序列埠（pyserial 的 `exclusive=True`，flock），所以 `driver_port` 不另外上鎖；stack 開著時 `a010.py`、`a010_ui.py` 打不開。
@@ -99,7 +99,7 @@ cd ~/Desktop/screamlab/six_leg_robot/robot_image/hardware/sensors/sen0581_tof/to
 python3 a010.py --port /dev/six_leg/tof_down_left --seconds 3
 ```
 
-讀出全部設定和鏡頭參數（`AT+COEFF?`），暫時打開 USB 輸出收幾秒的影像，再把 DISP 改回原本的值。印出：
+讀出全部設定和鏡頭參數（`AT+COEFF?`），暫時打開 USB 輸出（ISP 關著的話也打開）收幾秒的影像，再改回原本的值。印出：
 - 收到幾幀、其中新的幾幀（去掉重送的）、掉了幾幀（看幀編號）、checksum 錯誤；
 - 有距離的點佔幾成、中央的距離；
 - 溫度。
@@ -108,7 +108,7 @@ python3 a010.py --port /dev/six_leg/tof_down_left --seconds 3
 python3 a010_ui.py --lang zh --port /dev/six_leg/tof_down_left
 ```
 
-`a010_ui.py`（版面跟 `tmini_ui.py` 一樣；要 PyQt6 和 numpy，PN54 主機上有）。連線時打開 USB 輸出（ISP 關著的話也打開），斷線或關掉視窗時把 USB 輸出改回連線前的樣子。
+`a010_ui.py`（版面跟 `tmini_ui.py` 一樣；要 PyQt6 和 numpy，PN54 主機上有）。連線時打開 USB 輸出（ISP 關著的話也打開），斷線或關掉視窗時把 USB 輸出和 ISP 改回連線前的樣子。
 
 - 左邊：
   - 名稱、USB 序號、模式（解析度、FPS、UNIT、ISP、ANTIMMI）、鏡頭參數；
@@ -158,6 +158,7 @@ stack 開著時，先在 `devices` 選那顆按 `r`，用完關掉視窗，再�
 - 重送的幀（小螢幕關、FPS 10）：每 67 ms 送一幀，15 幀裡有 5 幀的幀編號跟前一幀一樣；其中一半內容完全一樣，一半最上面 19–27 列不同（已經是下一幀的），其他列一樣。
 - 序列埠在影像送到一半時打開：前面半幀的像素被當成文字，裡面剛好有 `OK`，查詢提早結束、讀不到值；`usb_output` 又把讀不到當成 0，驅動結束時就沒有關掉 USB 輸出。改成等整行的回應、讀不到就報錯後，模組正在送影像時啟動、結束都正常。
 - 驅動（現有 image 掛上新的檔案，兩顆一起跑，跑兩次）：讀到鏡頭參數，camera_info 是 fx 75 和各自的中心；小螢幕關掉；`depth/image_raw` 每秒 9.7–10.2 幀，連續 40 張沒有兩張一樣；點雲約 8800 點；結束後 DISP 是 0。
+- 結束時關 ISP（stack 用 `devices` 的 `r` 放開兩顆後測）：驅動結束後兩顆都是 ISP 0、DISP 0；從 ISP 0 啟動，第一幀在 1.45 s 後到（ISP 開著時 0.98 s），之後每秒 10 幀。`a010.py`、`a010_ui.py` 在 ISP 0 時會先打開，結束、斷線後改回 ISP 0。ISP 關了約 10 分鐘後，溫度原始值從 93、102 降到 90、97。模組送出的速度這次是每秒 21.5–21.7 幀（之前 15–20），新的幀還是 10 幀。
 - `a010_ui.py`（offscreen，接 `tof_down_left`）：連線、鏡頭參數、即時資料、滑鼠看點和拖框、設定 FPS 5 再改回 10（ANTIMMI 跟著變）、送 `AT+COEFF?`、寫設定檔（另一份複本）、平牆量測（桌面場景，只確認流程）、存 JSON、中英切換都正常；斷線後 DISP 改回 1；另一個程式開著序列埠時，顯示被佔用和怎麼放開。
 
 ## 要做的
