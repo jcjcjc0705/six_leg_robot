@@ -22,15 +22,15 @@ DFRobot SEN0581 3D ToF ×4（上下各 2，左右各一，照地板），補深�
 
 ## 接線和名稱
 
-- USB Type-C 接感測器 hub，資料和電都走這條（ARCHITECTURE.md 10），不經過 MANGO X4 板。
+- USB Type-C 接感測器 hub，資料和電都走這條（ARCHITECTURE.md 10），不經過 MANGO X4 板。PN54 上四顆和兩顆 LiDAR 接同一個感測器 hub（Terminus FE2.1，7 孔、Multi-TT、外接電源）。
 - **一顆有兩個序列埠**：模組的 USB 晶片（Sipeed 的 BL702）模擬成 FTDI 的雙通道晶片 FT2232（`0403:6010`，產品名 SIPEED Meta Sense Lite），所以 Linux 會開兩個 `ttyUSB`。只有第一個（介面 00）接到 ToF，AT 指令和影像都走這裡；第二個沒有接東西，寫入會卡住。
-- **名稱**：每顆的序號不一樣（`202206 4AC812`、`202206 6AE412`，中間有空格），用 `robot_image/hardware/udev/usb_names.py` 依序號命名，插哪個孔都行。命名時要選介面 00 的那一個（`scan` 會標 `if 00`），規則會多比對介面編號（`ENV{ID_USB_INTERFACE_NUM}=="00"`），名稱只指到有資料的那一個。
+- **名稱**：每顆的序號不一樣（例如 `202206 4AC812`，中間有空格），用 `robot_image/hardware/udev/usb_names.py` 依序號命名，插哪個孔都行。命名時要選介面 00 的那一個（`scan` 會標 `if 00`），規則會多比對介面編號（`ENV{ID_USB_INTERFACE_NUM}=="00"`），名稱只指到有資料的那一個。
 - 四個名稱：`tof_up_left`、`tof_up_right`、`tof_down_left`、`tof_down_right`。機器人正著時看得到地板的是下面那一對（`tof_down_*`），翻面後換成上面那一對。
-- PN54 目前命名了兩顆：`tof_down_left`（`202206 6AE412`）、`tof_down_right`（`202206 4AC812`）。
+- PN54 的四顆：`tof_up_left`（`202206 A2DE12`）、`tof_up_right`（`202206 72C412`）、`tof_down_left`（`202206 6AE412`）、`tof_down_right`（`202206 4AC812`）。
 
 ## 通訊協定
 
-指令都是 `AT...\r`。查詢 `AT+X?` 回 `+X=<值>\r\nOK\r\n`，設定 `AT+X=<值>` 回 `OK\r\n`。序列埠在影像送到一半時打開的話，回應前面會先收到半幀的像素，裡面可能剛好有 `OK` 兩個字，所以 `a010.py` 等的是整行（`OK\r\n`，查詢時是 `+X=<值>\r\nOK\r\n`），讀不到值就報錯：
+指令都是 `AT...\r`。查詢 `AT+X?` 回 `+X=<值>\r\nOK\r\n`，設定 `AT+X=<值>` 回 `OK\r\n`。序列埠在影像送到一半時打開的話，回應前面會先收到半幀的像素，裡面可能剛好有 `OK` 兩個字，所以 `a010.py` 等的是整行（`OK\r\n`，查詢時是 `+X=<值>\r\nOK\r\n`），讀不到值就報錯。模組也會自己印一些行，不是回應：ISP 或 USB 輸出改變時的 `Dragonfly ISP start tranfer`、`Dragonfly start data monitor` 等；有的模組（`tof_up_left`）送影像時大約每 0.5 s 印一次 `ERROR: Head[00 00] is missmatch`（影像本身沒問題）。`a010.py` 先濾掉這些，再看是 `OK` 還是 `ERROR`：
 
 | 指令 | 值 |
 |---|---|
@@ -75,7 +75,7 @@ DFRobot SEN0581 3D ToF ×4（上下各 2，左右各一，照地板），補深�
 - 驅動自己用獨佔的方式開序列埠（pyserial 的 `exclusive=True`，flock），所以 `driver_port` 不另外上鎖；stack 開著時 `a010.py`、`a010_ui.py` 打不開。
 - `devices`：選一顆，`r` 停掉驅動、放開序列埠，給 `a010.py`、`a010_ui.py` 用；`a` 接回。
 - `state_monitor` 在 diagnostics 為每顆發一項：深度的頻率和大小（算的是 `camera_info`）。低於 8 Hz 是黃色，1 s 沒有新的是灰色。
-- Foxglove 的版面右上是 `tof_down_left`、`tof_down_right` 的彩色深度（`depth/colored`，一張約 30 kB，直接傳）。
+- Foxglove 的版面右上是四顆的彩色深度（`depth/colored`）：上面一排 `tof_up_left`、`tof_up_right`，下面一排 `tof_down_left`、`tof_down_right`。一張約 30 kB、每秒 10 張，直接傳，四顆約 1.2 MB/s。
 
 ## 設定
 
@@ -160,10 +160,10 @@ stack 開著時，先在 `devices` 選那顆按 `r`，用完關掉視窗，再�
 - 驅動（現有 image 掛上新的檔案，兩顆一起跑，跑兩次）：讀到鏡頭參數，camera_info 是 fx 75 和各自的中心；小螢幕關掉；`depth/image_raw` 每秒 9.7–10.2 幀，連續 40 張沒有兩張一樣；點雲約 8800 點；結束後 DISP 是 0。
 - 結束時關 ISP（stack 用 `devices` 的 `r` 放開兩顆後測）：驅動結束後兩顆都是 ISP 0、DISP 0；從 ISP 0 啟動，第一幀在 1.45 s 後到（ISP 開著時 0.98 s），之後每秒 10 幀。`a010.py`、`a010_ui.py` 在 ISP 0 時會先打開，結束、斷線後改回 ISP 0。ISP 關了約 10 分鐘後，溫度原始值從 93、102 降到 90、97。模組送出的速度這次是每秒 21.5–21.7 幀（之前 15–20），新的幀還是 10 幀。
 - `a010_ui.py`（offscreen，接 `tof_down_left`）：連線、鏡頭參數、即時資料、滑鼠看點和拖框、設定 FPS 5 再改回 10（ANTIMMI 跟著變）、送 `AT+COEFF?`、寫設定檔（另一份複本）、平牆量測（桌面場景，只確認流程）、存 JSON、中英切換都正常；斷線後 DISP 改回 1；另一個程式開著序列埠時，顯示被佔用和怎麼放開。
+- 新的兩顆（`tof_up_left`、`tof_up_right`，四顆都在 7 孔 hub 上，stack 關著）：照 stack 的設定（100×100、FPS 10、UNIT 0、只開 USB）每秒 10.0 幀新的（送出 15–16 幀），0 掉幀、0 checksum 錯誤；鏡頭 fx = fy = 75，中心 50.53、52.83 和 49.90、51.50。`tof_up_left` 送影像時一直印 `ERROR: Head[00 00] is missmatch`：原本的 `a010.py` 把它當成指令的回應，設定 DISP 時報錯；濾掉模組自己印的行之後正常。量完都改回閒置（ISP 0、DISP 0）。
 
 ## 要做的
 
-- 另外兩顆（`tof_up_left`、`tof_up_right`）插上、命名。四顆都要接時，感測器 hub 的孔不夠，也需要外接電源（四顆 2 A）。
 - 裝上機身後：量實際位置，填 urdf 的 `tof_*_xyz`、`tof_*_rpy`（現在是暫定的：左右兩側、朝地板 45°）。
 - 用 `a010_ui.py` 的平牆檢查驗證：像素值是 z 深度還是沿光線的距離、跟捲尺差多少。
 - 四顆同時開時，看會不會互相干擾（ANTIMMI）。

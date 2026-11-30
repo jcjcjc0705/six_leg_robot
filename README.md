@@ -217,7 +217,7 @@ stack 啟動時一起開 rosbridge（base image 的 `rosbridge_suite`），Foxgl
 2. 匯入版面 `robot_image/six_leg_bringup/foxglove/six_leg.json`（Layouts → Import）：
    - 左邊（一半寬）：上面是兩顆 LiDAR 的掃描（3D 面板，以 `base_link` 為準），下面是兩台相機的彩色影像（壓縮的；原始影像太大，走 Wi-Fi 會塞住）。
    - 中間（四分之一寬）：上面約四成是 IMU 的角速度、加速度、roll/pitch/yaw 曲線；下面是每顆馬達、IMU、LiDAR 和相機的狀態（`/diagnostics`，由 `state_monitor` 每 0.5 s 整理一次）。故障碼不是 0、溫度到 60 °C 是紅色，50 °C 是黃色，0.5 s 沒更新是灰色。點一項，它的全部數值出現在最下面。
-   - 右邊（四分之一寬）：上面是 `tof_down_left`、`tof_down_right` 的彩色深度（近的紅、遠的藍）；下面留給紅外線測距（GP2Y0A02 ×6），接上之後再設定。
+   - 右邊（四分之一寬）：上面是四顆 ToF 的彩色深度（近的紅、遠的藍；上排 `tof_up_left`、`tof_up_right`，下排 `tof_down_left`、`tof_down_right`）；下面留給紅外線測距（GP2Y0A02 ×6），接上之後再設定。
    - 模擬那份的 topic 是 `/sim/diagnostics`、`/sim/imu`，在面板設定裡換。
 
 - 不要在 Foxglove 開相機的原始影像（`.../image_raw`、`.../image_rect_raw`）：每張 1.2 MB、每秒 30 張，rosbridge 轉不過去，會一直報「Unable to serialize message」，還會拖慢 IMU 這些其他的資料。用 `.../compressed`。
@@ -253,7 +253,7 @@ dev 的 image 是機器人 image 加上 onnxruntime（`docker/dev/Dockerfile`）
 | Yahboom CMP10A IMU | `hardware/sensors/cmp10a_imu_hardware` | 可用（還沒裝上機身） |
 | YDLIDAR T-mini Plus ×2 | `hardware/sensors/ydlidar_tmini_plus` | 可用（還沒裝上機身） |
 | RealSense D455 ×2 | `hardware/sensors/realsense_d455` | 可用（還沒裝上機身） |
-| SEN0581 ToF ×4 | `hardware/sensors/sen0581_tof` | 可用（兩顆，還沒裝上機身） |
+| SEN0581 ToF ×4 | `hardware/sensors/sen0581_tof` | 可用（四顆，還沒裝上機身） |
 | GPS、紅外線、MANGO X4 集線板 | `hardware/…` | 空資料夾，README 寫了要做什麼 |
 
 感測器的接法（哪些直接接 AIPC、哪些經 hub、哪些經 MANGO X4 板）見 `docs/ARCHITECTURE.md` 10。

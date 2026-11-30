@@ -60,6 +60,10 @@ COEFF_SCALE = 1 << 18           # AT+COEFF?'s fx fy u0 v0 are in 1/2^18 pixel
 LINK = 150_000                  # bytes/s the USB link carries (measured, the LCD output off)
 LCD_FPS = 7                     # about what the module sends at 100x100 with the LCD output on too
 ANSWER_END = r'OK\r\n|ERROR'    # the end of an answer (AT.until): whole lines, which pixel bytes hardly make
+# What the module prints by itself, not answers (2026-11-30): "Dragonfly ISP start tranfer", "Dragonfly
+# start data monitor", ... when ISP or the USB output changes, and, from some modules while they send,
+# "ERROR: Head[00 00] is missmatch" every 0.5 s or so (their frames are fine).
+NOT_ANSWER = re.compile(r'(Dragonfly[^\r\n]*|ERROR: Head\[[^\]]*\] is missmatch)\r?\n?')
 COEFF_END = r'\+COEFF=\d+\r\nOK\r\n\{[^}]*\}|ERROR'
 CONFIG_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), 'config', 'a010.yaml')
 
@@ -473,7 +477,7 @@ class A010:
                 self.ser.write(f'AT{command}\r'.encode())
                 end = time.monotonic() + timeout / tries
                 while time.monotonic() < end:
-                    text = self.parser.text.decode('ascii', 'replace')
+                    text = NOT_ANSWER.sub('', self.parser.text.decode('ascii', 'replace'))
                     if pattern.search(text):
                         return text.strip()
                     time.sleep(0.02)

@@ -186,3 +186,20 @@ def test_answers_among_pixels():
             tof.get('DISP')
     finally:
         tof.close()
+
+
+def test_the_modules_own_messages():
+    # as tof_up_left answered on 2026-11-30 while sending frames: its own lines are not answers
+    head = b'ERROR: Head[00 00] is missmatch\r\n'
+    port = FakePort({'AT+DISP=2': b'Dragonfly ISP start tranfer\r\nDragonfly start data monitor\r\n' + head + b'OK\r\n',
+                     'AT+DISP?': head + b'+DISP=2\r\n' + head + b'OK\r\n', 'AT+FPS=99': head + b'ERROR\r\n'})
+    tof = t.A010()
+    tof.ser = port
+    tof._thread = t.threading.Thread(target=tof._reader, daemon=True)
+    tof._thread.start()
+    try:
+        assert tof.set('DISP', 2) == 2
+        with pytest.raises(t.ToFError):
+            tof.set('FPS', 99)                                       # a real ERROR still is one
+    finally:
+        tof.close()

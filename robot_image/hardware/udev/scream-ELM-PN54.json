@@ -57,6 +57,26 @@
       "product": "SIPEED SIPEED Meta Sense Lite",
       "added": "2026-11-28",
       "interface": "00"
+    },
+    "tof_up_left": {
+      "by": "serial",
+      "vid": "0403",
+      "pid": "6010",
+      "serial": "202206 A2DE12",
+      "port": null,
+      "product": "SIPEED SIPEED Meta Sense Lite",
+      "added": "2026-11-30",
+      "interface": "00"
+    },
+    "tof_up_right": {
+      "by": "serial",
+      "vid": "0403",
+      "pid": "6010",
+      "serial": "202206 72C412",
+      "port": null,
+      "product": "SIPEED SIPEED Meta Sense Lite",
+      "added": "2026-11-30",
+      "interface": "00"
     }
   }
 }
