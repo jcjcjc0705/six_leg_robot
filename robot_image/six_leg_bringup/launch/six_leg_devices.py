@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Which of six_leg's devices the real robot's stack uses: one USB2CAN per limb (its DM joints and
-its wheel or gripper), the IMU, the two LiDARs and the four ToFs, each a /dev/six_leg/<name> from robot_image/hardware/udev,
-and the two RealSense D455, by the USB serial realsense_d455/config/cameras.yaml gives for each.
+its wheel or gripper), the IMU, the two LiDARs, the four ToFs and the Arduino Mega (both GPS and the six
+IR), each a /dev/six_leg/<name> from robot_image/hardware/udev, and the two RealSense D455, by the USB
+serial realsense_d455/config/cameras.yaml gives for each.
 
 bringup.launch.py calls resolve() for hardware:=real; `docker/scripts/robot.sh devices` runs this
 file on the host to show the same table without starting anything:
@@ -9,12 +10,14 @@ file on the host to show the same table without starting anything:
     python3 six_leg_devices.py [--joints all|<j1,j2,...>] [--devices auto|all] [--launch-args "..."]
 
 devices:=auto  a limb whose adapter isn't plugged in is left out, with its wheel or gripper; the IMU,
-               each LiDAR, camera and ToF likewise (imu:=auto, lidar:=auto, camera:=auto, tof:=auto).
+               each LiDAR, camera and ToF, and the Mega likewise (imu:=auto, lidar:=auto, camera:=auto,
+               tof:=auto, mega:=auto).
                For a bench or a partly assembled robot.
 devices:=all   every device the joints (and imu) ask for must be there, or the stack doesn't start:
                a robot that quietly came up without a leg or its IMU would be worse than none.
-Either way, with no device at all there is nothing to start, and it says so. With LiDARs, cameras or
-ToFs but no ros2_control device (no limb, no IMU) the stack runs without controller_manager (Plan.ros2_control).
+Either way, with no device at all there is nothing to start, and it says so. With LiDARs, cameras, ToFs
+or the Mega but no ros2_control device (no limb, no IMU) the stack runs without controller_manager
+(Plan.ros2_control).
 A camera on USB 2 (480M: a USB 2 port or cable, or a plug not pushed fully in) is started, but the
 table says so: it only does low resolutions.
 """
@@ -44,6 +47,9 @@ IMU_PORT = '/dev/six_leg/imu'
 LIDARS = ['lidar_up', 'lidar_down']      # T-mini Plus, above and below the body
 CAMERAS = ['camera_front', 'camera_back']  # RealSense D455
 TOFS = ['tof_up_left', 'tof_up_right', 'tof_down_left', 'tof_down_right']   # SEN0581, at the floor beside the body
+MEGA = 'arduino_mega'                       # mega_hub: both GPS and the six IR, over its USB
+GPS = ['gps_up', 'gps_down']                # u-blox MAX-M10S, on the Mega
+IRS = [f'ir_{limb}' for limb in ('lf', 'lr', 'rf', 'rr', 'arm_l', 'arm_r')]   # GP2Y0A02 at each ankle, the Mega's A0-A5
 REALSENSE_VID = '8086'
 CAMERAS_FILE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'hardware',
                                              'sensors', 'realsense_d455', 'config', 'cameras.yaml'))
@@ -53,7 +59,7 @@ def sensor_port(name: str) -> str:
     return f'/dev/six_leg/{name}'
 
 
-class Plan(collections.namedtuple('Plan', 'joints imu lidars cameras tofs lines')):
+class Plan(collections.namedtuple('Plan', 'joints imu lidars cameras tofs mega lines')):
     @property
     def ros2_control(self):
         """Whether there is a device for controller_manager: a limb or the IMU (not the LiDARs)."""
@@ -112,14 +118,15 @@ class MissingDevices(RuntimeError):
 
 
 def resolve(joints='all', devices='auto', imu='auto', ports=None, imu_port=IMU_PORT, lidar='auto',
-            lidar_ports=None, exists=os.path.exists, camera='auto', cameras=None, usb=None, tof='auto'):
+            lidar_ports=None, exists=os.path.exists, camera='auto', cameras=None, usb=None, tof='auto',
+            mega='auto'):
     """-> Plan(joints for the stack: 'all' or a comma list, whether the IMU is on, the LiDARs to start,
-    the cameras to start, the ToFs to start, the table's lines). joints: the wired joints ('all' or a comma list); ports:
+    the cameras to start, the ToFs to start, the Mega's port or None, the table's lines). joints: the wired joints ('all' or a comma list); ports:
     limb -> path overrides; lidar_ports: LiDAR name -> path overrides; cameras: load_cameras()'s dict
     (default: cameras.yaml); usb: realsense_usb()'s dict (default: this machine's)."""
     if devices not in ('auto', 'all'):
         raise ValueError(f'devices:={devices}: use auto or all')
-    for name, value in (('imu', imu), ('lidar', lidar), ('camera', camera), ('tof', tof)):
+    for name, value in (('imu', imu), ('lidar', lidar), ('camera', camera), ('tof', tof), ('mega', mega)):
         if value not in ('auto', 'true', 'false'):
             raise ValueError(f'{name}:={value}: use auto, true or false')
     ports = {limb: (ports or {}).get(limb) or can_port(limb) for limb in LIMBS}
@@ -193,6 +200,7 @@ def resolve(joints='all', devices='auto', imu='auto', ports=None, imu_port=IMU_P
                 fatal.append(name)
             lines.append(f'  {name:14s} {what:28s} MISSING' + (': needed' if required else ': left out'))
     tofs = serial_sensors(TOFS, tof, 'tof', None)
+    megas = serial_sensors([MEGA], mega, 'mega', None)
     for serial, speed, where in usb:
         if not serial:
             lines.append(f'  {"?":14s} {"D455, no serial":28s} at USB {where}, {speed}M: on USB 2 it may not say '
@@ -203,19 +211,19 @@ def resolve(joints='all', devices='auto', imu='auto', ports=None, imu_port=IMU_P
             f'Missing: {", ".join(fatal)}. Plug them in and name them (serial ports: '
             'robot_image/hardware/udev/usb_names.py; cameras: realsense_d455/config/cameras.yaml), '
             'or start with devices:=auto.']))
-    if not keep and not imu_on and not lidars and not cams and not tofs:
+    if not keep and not imu_on and not lidars and not cams and not tofs and not megas:
         raise MissingDevices('\n'.join([header] + lines + [
             'Nothing to start: no device is plugged in (or asked for). Plug one in and name it '
             '(robot_image/hardware/udev/usb_names.py), or try the stack on hardware:=mock.']))
     out = 'all' if joints == 'all' and len(keep) == len(ALL_JOINTS) else ','.join(keep) or 'none'
-    return Plan(out, imu_on, lidars, cams, tofs, [header] + lines)
+    return Plan(out, imu_on, lidars, cams, tofs, megas[0][1] if megas else None, [header] + lines)
 
 
 def main():
     ap = argparse.ArgumentParser(description='The devices the real robot stack would use, from here.')
     ap.add_argument('--joints', default='all')
     ap.add_argument('--devices', default='auto')
-    ap.add_argument('--launch-args', default='', help='LAUNCH_ARGS: port_<limb>:=, imu:=, port_imu:=, lidar:=, camera:=, tof:= count')
+    ap.add_argument('--launch-args', default='', help='LAUNCH_ARGS: port_<limb>:=, imu:=, port_imu:=, lidar:=, camera:=, tof:=, mega:= count')
     args = ap.parse_args()
     extra = dict(t.split(':=', 1) for t in shlex.split(args.launch_args) if ':=' in t)
     devices = extra.get('devices', args.devices or 'auto')
@@ -223,7 +231,7 @@ def main():
         plan = resolve(extra.get('joints', args.joints or 'all'), devices, extra.get('imu', 'auto'),
                        {limb: extra.get(f'port_{limb}') for limb in LIMBS}, extra.get('port_imu', IMU_PORT),
                        extra.get('lidar', 'auto'), {n: extra.get(f'port_{n}') for n in LIDARS},
-                       camera=extra.get('camera', 'auto'), tof=extra.get('tof', 'auto'))
+                       camera=extra.get('camera', 'auto'), tof=extra.get('tof', 'auto'), mega=extra.get('mega', 'auto'))
     except (MissingDevices, ValueError) as e:
         print(e)
         sys.exit(1)
@@ -231,7 +239,8 @@ def main():
     print(f'The stack would start with joints:={plan.joints}, IMU {"on" if plan.imu else "off"}, '
           f'LiDARs: {", ".join(n for n, _ in plan.lidars) or "none"}, '
           f'cameras: {", ".join(n for n, _ in plan.cameras) or "none"}, '
-          f'ToFs: {", ".join(n for n, _ in plan.tofs) or "none"}'
+          f'ToFs: {", ".join(n for n, _ in plan.tofs) or "none"}, '
+          f'Mega {"on" if plan.mega else "off"}'
           + ('.' if plan.ros2_control else ', without controller_manager (no limb, no IMU).'))
 
 

@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'robot_image', 
 import six_leg_devices as d  # noqa: E402
 
 ARM_L = 'base_arm_l,arm_l1_l2,arm_l2_l3,arm_l3_gripper_l,arm_l_gripper'
-EVERYTHING = [f'can_{k}' for k in d.LIMBS] + ['imu'] + d.LIDARS + d.TOFS
+EVERYTHING = [f'can_{k}' for k in d.LIMBS] + ['imu'] + d.LIDARS + d.TOFS + [d.MEGA]
 CAMS = {'camera_front': {'serial_no': '135122250534', 'asic_serial': '119623060280'},
         'camera_back': {'serial_no': '239622301031', 'asic_serial': '308243061875'}}
 BOTH_CAMERAS = [('119623060280', 5000, '2-1'), ('308243061875', 5000, '2-2')]
@@ -33,7 +33,8 @@ def test_everything_there():
     assert [n for n, _ in p.lidars] == ['lidar_up', 'lidar_down']
     assert p.cameras == [('camera_front', '135122250534'), ('camera_back', '239622301031')]
     assert [n for n, _ in p.tofs] == d.TOFS
-    assert sum(' ok' in line for line in p.lines) == 15
+    assert p.mega == '/dev/six_leg/arduino_mega'
+    assert sum(' ok' in line for line in p.lines) == 16
 
 
 def test_auto_leaves_out_missing_devices():
@@ -119,6 +120,18 @@ def test_tofs():
         d.resolve(ARM_L, 'auto', 'auto', tof='true', exists=plugged('can_arm_l', 'tof_up_left', 'tof_up_right'))
 
 
+def test_mega():
+    p = d.resolve(ARM_L, 'auto', 'auto', exists=plugged('can_arm_l', d.MEGA))
+    assert p.mega == '/dev/six_leg/arduino_mega' and p.ros2_control
+    p = d.resolve(ARM_L, 'auto', 'auto', exists=plugged(d.MEGA))        # the Mega alone
+    assert p.mega and not p.ros2_control
+    assert d.resolve(ARM_L, 'auto', 'auto', exists=plugged('can_arm_l')).mega is None
+    assert d.resolve(ARM_L, 'auto', 'auto', mega='false', exists=plugged('can_arm_l', d.MEGA)).mega is None
+    with pytest.raises(d.MissingDevices, match='arduino_mega'):
+        d.resolve(ARM_L, 'auto', 'auto', mega='true', exists=plugged('can_arm_l'))
+    assert d.GPS == ['gps_up', 'gps_down'] and len(d.IRS) == 6
+
+
 def test_load_cameras(tmp_path):
     f = tmp_path / 'cameras.yaml'
     f.write_text('# comment\ncamera_front:\n  serial_no: "123"   # note\n  asic_serial: \'456\'\ncamera_back:\n'
@@ -136,7 +149,7 @@ def test_switches_and_port_overrides():
     with pytest.raises(d.MissingDevices, match='lidar_down'):
         d.resolve(ARM_L, 'auto', 'auto', lidar='true', exists=plugged('can_arm_l', 'lidar_up'))
     p = d.resolve('leg_lf1_lf2,leg_lf_wheel', 'all', 'false', ports={'lf': '/dev/ttyACM0'}, lidar='false',
-                  camera='false', tof='false', exists=lambda q: q == '/dev/ttyACM0')
+                  camera='false', tof='false', mega='false', exists=lambda q: q == '/dev/ttyACM0')
     assert p.joints == 'leg_lf1_lf2,leg_lf_wheel'
     p = d.resolve(ARM_L, 'auto', 'auto', lidar_ports={'lidar_up': '/dev/ttyUSB7'},
                   exists=lambda q: q in ('/dev/six_leg/can_arm_l', '/dev/ttyUSB7'))

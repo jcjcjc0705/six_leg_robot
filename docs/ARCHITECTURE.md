@@ -954,7 +954,7 @@ AIPC USB 3 ── 感測器 hub（有電源、Multi-TT）─┬─ IMU CMP10A（
 AIPC USB 2.0 ── CAN hub（Multi-TT）── USB2CAN ×6（5.6）
 ```
 
-- **只有本來沒有 USB 的小感測器集中到 Mega。** GPS（UART）和紅外線（類比）資料少、慢一點沒關係，由 Arduino Mega 用自己的時鐘標時間，整理成一個封包串經它的 USB 送給 AIPC，省下轉接器和 USB 裝置。韌體放在 `hardware/sensors/mega_hub`。
+- **只有本來沒有 USB 的小感測器集中到 Mega。** GPS（UART）和紅外線（類比）資料少、慢一點沒關係，由 Arduino Mega 用自己的時鐘標時間，整理成一個封包串經它的 USB 送給 AIPC，省下轉接器和 USB 裝置。韌體和 AIPC 端的 `mega_hub_node.py` 放在 `hardware/sensors/mega_hub`：它發布 `/gps_up/fix`、`/gps_down/fix`（NavSatFix）和 `/ir_<肢>/range`（Range），stamp 換到 AIPC 的時鐘（Mega 的時鐘慢 0.65%，用最近 30 s 擬合偏差和漂移）。
 - **其他的各自走 USB：**
   - IMU 是 policy 一定要有的輸入，要最短的路徑，也不能因為 Mega 當機一起斷；裝了金屬殼也只能用 USB。
   - ToF 每顆 100×100 深度圖，每秒 10 幀；模組照自己的速度每秒送約 15 幀（沒有新的就重送，約 150 kB；小螢幕輸出要關掉，否則只送得出約 7 幀），4 顆約 4.8 Mbps，Mega 跟 AIPC 之間（USB 轉序列，500 kbaud）裝不下，大資料也會擋住小資料。驅動是自己寫的 `a010_node.py`（`hardware/sensors/sen0581_tof`），發布深度影像和點雲，同樣由 `driver_port.py`（node `tof_port`）啟動。
@@ -1759,7 +1759,7 @@ six_leg_robot/
   - 在那之前訓練的 policy 都沒有這 0.77 kg（2026-11-26 以前的全部）。
 - 站姿：`stand.py`（test04）的站姿讓兩隻手的夾爪也撐在地上，手腕的 4310 被地面推離目標（12，2026-11-24）。真的站姿和 policy 的初始姿勢要不要讓手臂離地，還沒決定。
 - 6 個 USB2CAN 接在同一個 hub、每條 100 Hz 時，延遲和掉幀是否正常；各轉接器的序號是否都不同；USB2CAN 和 ToF（A010）是不是 full-speed 裝置，買到的兩個 hub 是不是 Multi-TT（`lsusb -t`、`lsusb -v`）。
-- Arduino Mega（`mega_hub`）：韌體讀兩顆 GPS（NAV-PVT 5 Hz）和六顆紅外線（100 Hz），標時間後經 USB 送給 AIPC，實測 0 錯誤。AIPC 端的 driver node（NavSatFix、Range）還沒寫；GPS 還沒在室外定位過；紅外線還沒校正，A2、A3 有沒有對調還沒確認。
+- Arduino Mega（`mega_hub`）：韌體讀兩顆 GPS（NAV-PVT 5 Hz）和六顆紅外線（100 Hz），標時間後經 USB 送給 AIPC，實測 0 錯誤；ROS 2 node 發布 NavSatFix（5 Hz）、Range（100 Hz）。GPS 還沒在室外定位過；紅外線還沒校正，A2、A3 有沒有對調還沒確認。
 - DM-J4310-2EC（24 V 版）：空載的轉速、摩擦、慣量都量了（12，2026-11-20），到 18 rad/s 都追得上；急加速和急停到 20.7 rad/s 時沒有跳過壓（12，2026-11-26）；持續的大扭矩（堵轉）還沒測。轉子慣量（I_BW 2000 下從指令看的 0.0025 kg·m²）已填進模型包（5.5）。它的 OV 是 32 V（手冊建議值），UV 讀到 15 V，手冊建議 20 V，還沒改。
 - DM-J10010 減速箱：靜摩擦 2.0–2.6 N·m，轉起來以後只剩約 1.0 N·m，0.5–7 rad/s 之間幾乎不隨轉速變（空載、24 V，12，2026-11-20）；48 V 時 9 rad/s 以下約 0.85–1.0 N·m，11 rad/s 起變大，15 rad/s 是 1.2–1.7 N·m（12，2026-11-26；11-18 另外兩顆是 1.7–2.2）。馬達模型的阻尼通道（5.2）表達得了「起動難、轉起來輕」嗎；裝上皮帶後，關節端的 kp 到馬達端要除以 (60/14)² ≈ 18.4，小誤差時出的力夠不夠推開這段靜摩擦。
 - DM 驅動器在加速時少給的扭矩（12，2026-11-24）：電流環沒補反電動勢，從指令看等於慣量是暫存器值的（1 + c / I_BW）倍；I_BW 改成 2000 後約 1.35 倍（5.6）。

@@ -34,6 +34,11 @@
                looks at the floor while the robot is upright, the up pair once it has flipped. Placeholders
                until measured: on each side, 45 deg towards the floor (the up pair, turned over, away
                from it).
+    gps_<up|down>_xyz, _rpy  where each MAX-M10S's antenna sits on base_link (its frame gps_up / gps_down,
+               which its /<name>/fix uses). Placeholders until measured.
+    ir_<limb>_xyz, _rpy  where each GP2Y0A02 IR sits on its limb's last link (the one J4 turns:
+               leg_<limb>_4_1, gripper_l_1, gripper_r_1), x along its beam (frame ir_<limb>, which its
+               /ir_<limb>/range uses). Placeholders until mounted.
 -->
 <robot name="six_leg" xmlns:xacro="http://www.ros.org/wiki/xacro">
   <xacro:arg name="hardware" default="real"/>
@@ -67,6 +72,22 @@
   <xacro:arg name="tof_up_left_rpy" default="3.14159265 -0.7854 1.5708"/>
   <xacro:arg name="tof_up_right_xyz" default="0 -0.15 0.05"/>
   <xacro:arg name="tof_up_right_rpy" default="3.14159265 -0.7854 -1.5708"/>
+  <xacro:arg name="gps_up_xyz" default="0 0 0.08"/>
+  <xacro:arg name="gps_up_rpy" default="0 0 0"/>
+  <xacro:arg name="gps_down_xyz" default="0 0 -0.08"/>
+  <xacro:arg name="gps_down_rpy" default="3.14159265 0 0"/>
+  <xacro:arg name="ir_lf_xyz" default="0 0 0"/>
+  <xacro:arg name="ir_lf_rpy" default="0 0 0"/>
+  <xacro:arg name="ir_lr_xyz" default="0 0 0"/>
+  <xacro:arg name="ir_lr_rpy" default="0 0 0"/>
+  <xacro:arg name="ir_rf_xyz" default="0 0 0"/>
+  <xacro:arg name="ir_rf_rpy" default="0 0 0"/>
+  <xacro:arg name="ir_rr_xyz" default="0 0 0"/>
+  <xacro:arg name="ir_rr_rpy" default="0 0 0"/>
+  <xacro:arg name="ir_arm_l_xyz" default="0 0 0"/>
+  <xacro:arg name="ir_arm_l_rpy" default="0 0 0"/>
+  <xacro:arg name="ir_arm_r_xyz" default="0 0 0"/>
+  <xacro:arg name="ir_arm_r_rpy" default="0 0 0"/>
 
   <xacro:property name="hardware" value="$(arg hardware)"/>
   <xacro:property name="all" value="${'$(arg joints)' == 'all'}"/>
@@ -221,4 +242,21 @@
   <xacro:tof_frame name="tof_down_right" xyz="$(arg tof_down_right_xyz)" rpy="$(arg tof_down_right_rpy)"/>
   <xacro:tof_frame name="tof_up_left" xyz="$(arg tof_up_left_xyz)" rpy="$(arg tof_up_left_rpy)"/>
   <xacro:tof_frame name="tof_up_right" xyz="$(arg tof_up_right_xyz)" rpy="$(arg tof_up_right_rpy)"/>
+  <!-- The Arduino Mega's two GPS and six IR (hardware/sensors/mega_hub): frames only. -->
+  <xacro:sensor_frame name="gps_up" xyz="$(arg gps_up_xyz)" rpy="$(arg gps_up_rpy)"/>
+  <xacro:sensor_frame name="gps_down" xyz="$(arg gps_down_xyz)" rpy="$(arg gps_down_rpy)"/>
+  <xacro:macro name="ir_frame" params="name parent xyz rpy">
+    <link name="${name}"/>
+    <joint name="${parent}_${name}" type="fixed">
+      <parent link="${parent}"/>
+      <child link="${name}"/>
+      <origin xyz="${xyz}" rpy="${rpy}"/>
+    </joint>
+  </xacro:macro>
+  <xacro:ir_frame name="ir_lf" parent="leg_lf_4_1" xyz="$(arg ir_lf_xyz)" rpy="$(arg ir_lf_rpy)"/>
+  <xacro:ir_frame name="ir_lr" parent="leg_lr_4_1" xyz="$(arg ir_lr_xyz)" rpy="$(arg ir_lr_rpy)"/>
+  <xacro:ir_frame name="ir_rf" parent="leg_rf_4_1" xyz="$(arg ir_rf_xyz)" rpy="$(arg ir_rf_rpy)"/>
+  <xacro:ir_frame name="ir_rr" parent="leg_rr_4_1" xyz="$(arg ir_rr_xyz)" rpy="$(arg ir_rr_rpy)"/>
+  <xacro:ir_frame name="ir_arm_l" parent="gripper_l_1" xyz="$(arg ir_arm_l_xyz)" rpy="$(arg ir_arm_l_rpy)"/>
+  <xacro:ir_frame name="ir_arm_r" parent="gripper_r_1" xyz="$(arg ir_arm_r_xyz)" rpy="$(arg ir_arm_r_rpy)"/>
 </robot>

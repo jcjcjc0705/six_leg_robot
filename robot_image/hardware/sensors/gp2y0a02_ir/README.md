@@ -26,12 +26,14 @@ GP2Y0A02YK0F 紅外線測距 ×6，每肢腳踝一顆，給安全層用（偵測
 | 更新 | 每 38.3 ± 9.6 ms 量一次（約 26 Hz），換值時最多 5 ms 不穩 |
 | 特性 | 輸出對 1/距離 大致是直線 |
 
-## 讀值（`mega_hub` 的韌體）
+## 讀值（`mega_hub`）
 
-- 每 5 ms 讀一次 A0–A5，每路取最近 3 次的中位數，去掉感測器換值時不穩的那一次。
-- 每 10 ms 送一包原始 ADC 值（0–1023，以 Mega 的 5 V 當參考）。
-- 換算成距離不在韌體裡做，交給 AIPC 端。校正曲線只有一份，放在 repo 的設定檔裡。
-- `python3 tools/hub.py --ir`（在 `mega_hub`）可以即時看 6 路的電壓。
+- **Mega 的韌體**：每 5 ms 讀一次 A0–A5，每路取最近 3 次的中位數，去掉感測器換值時不穩的那一次。每 10 ms 送一包原始 ADC 值（0–1023，以 Mega 的 5 V 當參考）。
+- **AIPC 端**：`mega_hub_node.py` 把電壓換成距離，每顆發一個 `/ir_<肢>/range`（`sensor_msgs/Range`，100 Hz，frame `ir_<肢>`）。
+  - 換算：d = `ir_scale` × V^−`ir_exponent`，參數在 `mega_hub/config/mega_hub.yaml`，只有這一份。
+  - 超過 1.5 m 是 +inf，20 cm 以內是 −inf。
+  - 六路電壓另外發在 `/arduino_mega/ir_voltages`，校正時用。
+- `python3 tools/hub.py --ir`（在 `mega_hub`）可以直接看 6 路的電壓；stack 在跑時，要先在 `devices` 放開 `arduino_mega`。
 
 ## 實測（PN54，2026-12-01）
 
@@ -43,8 +45,7 @@ GP2Y0A02YK0F 紅外線測距 ×6，每肢腳踝一顆，給安全層用（偵測
 ## 要做的
 
 - 只擋 rf 一顆，確認 A2、A3 有沒有對調。
-- 校正：每顆量幾個距離，擬合 1/距離 的曲線，放進設定檔。
-- **AIPC 端**：由 `mega_hub` 的 driver node 發布，每顆一個 `sensor_msgs/Range`（m）。超出 20–150 cm 時標無效，換算用 1/距離 的校正曲線。
+- 校正：每顆量幾個距離（看 `/arduino_mega/ir_voltages`），擬合 `ir_scale`、`ir_exponent`，寫進 `mega_hub/config/mega_hub.yaml`。現在六顆都先用規格書的典型曲線。
 - **ADC 參考電壓**：
   - 用預設的 5 V 時，每格約 4.9 mV。150 cm 附近輸出每公分只變約 3 mV，所以一格約 1.6 cm。
   - 改用內部 2.56 V 參考可以細一倍。20 cm 時約 2.5 V，剛好還在範圍內。更近時會飽和，但那已經是反折區，反而容易認出來。

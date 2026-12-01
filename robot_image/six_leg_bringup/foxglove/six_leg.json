@@ -180,8 +180,45 @@
       }
     },
     "Plot!ir": {
-      "foxglovePanelTitle": "IR distance GP2Y0A02 ×6 (not yet)",
-      "paths": [],
+      "foxglovePanelTitle": "IR distance GP2Y0A02 ×6 (m)",
+      "paths": [
+        {
+          "value": "/ir_lf/range.range",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "lf"
+        },
+        {
+          "value": "/ir_lr/range.range",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "lr"
+        },
+        {
+          "value": "/ir_rf/range.range",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "rf"
+        },
+        {
+          "value": "/ir_rr/range.range",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "rr"
+        },
+        {
+          "value": "/ir_arm_l/range.range",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "arm_l"
+        },
+        {
+          "value": "/ir_arm_r/range.range",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "arm_r"
+        }
+      ],
       "showLegend": true,
       "legendDisplay": "left",
       "showXAxisLabels": true,

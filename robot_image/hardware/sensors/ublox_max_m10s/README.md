@@ -1,6 +1,6 @@
 # ublox_max_m10s（開發中）
 
-u-blox MAX-M10S GPS ×2，上、下各一，朝上那顆做室外粗略定位。兩顆接 Arduino Mega，由 Mega 轉送給 AIPC（`mega_hub`，ARCHITECTURE.md 10）。
+u-blox MAX-M10S GPS ×2，上、下各一，朝上那顆做室外粗略定位。兩顆接 Arduino Mega，由 Mega 轉送給 AIPC（`mega_hub`，ARCHITECTURE.md 10）。AIPC 端由 `mega_hub_node.py` 發布 `/gps_up/fix`、`/gps_down/fix`（`sensor_msgs/NavSatFix`，5 Hz），所以不用 `ublox_gps`。
 
 ## 接法
 
@@ -29,6 +29,5 @@ u-blox MAX-M10S GPS ×2，上、下各一，朝上那顆做室外粗略定位。
 
 ## 要做的
 
-- 發布由 `mega_hub` 的 driver node 做（每顆一個 namespace，`sensor_msgs/NavSatFix`），所以不用 `ublox_gps`。
 - 到室外確認兩顆都定得到位。
 - 精度是公尺等級，沒有方向資訊。

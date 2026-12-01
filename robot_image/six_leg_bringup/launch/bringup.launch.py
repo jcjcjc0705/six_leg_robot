@@ -30,10 +30,13 @@ and the optical frames the driver publishes from it; driver_port.py restarts the
 color/camera_info comes in 30 s after it starts; camera:= like lidar:=. Each SEN0581 ToF present
 (/dev/six_leg/tof_down_left, ...) gets sen0581_tof's a010_node.py named after it, under driver_port.py
 (node tof_port): /tof_down_left/depth/image_raw (16UC1, mm), its camera_info and /tof_down_left/points,
-in frame tof_down_left_optical_frame; tof:= like lidar:=. With LiDARs, cameras or ToFs but no limb and no
-IMU there is no ros2_control device,
-so no controller_manager either: robot_state_publisher (their frames), the LiDARs, state_monitor and
-rosbridge.
+in frame tof_down_left_optical_frame; tof:= like lidar:=. The Arduino Mega (/dev/six_leg/arduino_mega)
+gets mega_hub's mega_hub_node.py, named arduino_mega, under driver_port.py (node mega_port in
+/arduino_mega): /gps_up/fix and /gps_down/fix (sensor_msgs/NavSatFix, 5 Hz), /ir_lf/range ... /ir_arm_r/range
+(sensor_msgs/Range, 100 Hz), each in the frame of its name, and /arduino_mega/ir_voltages; mega:= like
+lidar:=. With LiDARs, cameras, ToFs or the Mega but no limb and no IMU there is no ros2_control device,
+so no controller_manager either: robot_state_publisher (their frames), the sensors' drivers,
+state_monitor and rosbridge.
 
 A device that is plugged in but doesn't start (a motor or the gripper not answering, a DM refusing
 to enable) leaves the rest running with devices:=auto: controller_manager keeps going
@@ -84,7 +87,8 @@ from launch_ros.actions import Node, SetRemap
 from launch_ros.parameter_descriptions import ParameterValue
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from six_leg_devices import GRIPPERS, IMU_PORT, LIDARS, LIMBS, WHEELS, can_port, resolve, load_cameras  # noqa: E402
+from six_leg_devices import (GPS, GRIPPERS, IMU_PORT, IRS, LIDARS, LIMBS, MEGA, WHEELS, can_port,  # noqa: E402
+                             load_cameras, resolve)
 
 GRIPPER_HARDWARE = ('real', 'mock')   # backends with the grippers (urdf/six_leg.urdf.xacro)
 PORTS = list(LIMBS)
@@ -113,7 +117,8 @@ ARGUMENTS = [
     ('lidar', 'auto', 'hardware:=real: the two T-mini Plus LiDARs; auto = as devices says, true or false'),
     ('camera', 'auto', 'hardware:=real: the two RealSense D455; auto = as devices says, true or false'),
     ('tof', 'auto', 'hardware:=real: the four SEN0581 ToFs; auto = as devices says, true or false'),
-    ('foxglove', 'true', 'state_monitor (diagnostics of the motors, IMU and LiDARs) and rosbridge for Foxglove'),
+    ('mega', 'auto', 'hardware:=real: the Arduino Mega (both GPS, the six IR); auto = as devices says, true or false'),
+    ('foxglove', 'true', 'state_monitor (diagnostics of the motors and sensors) and rosbridge for Foxglove'),
     ('foxglove_port', '9090', "rosbridge's websocket port; 0 = no rosbridge (another stack in this domain has it)"),
     ('foxglove_write', 'false', 'let Foxglove publish topics, call services and set parameters'),
 ] + [(f'port_{limb}', '', f'USB2CAN of limb {limb}; empty = {can_port(limb)}') for limb in PORTS] + [
@@ -176,18 +181,20 @@ def launch_setup(context):
     lidars = []
     cameras = []
     tofs = []
+    mega = None           # the Mega's port
     cm = True             # controller_manager: there is a ros2_control device
     if arg('hardware') == 'real':
         # Only what is plugged in (devices:=auto), or everything asked for (devices:=all).
         plan = resolve(joints, arg('devices').lower(), arg('imu').lower(), ports, arg('port_imu'),
                        arg('lidar').lower(), {n: arg(f'port_{n}') for n in LIDARS},
-                       camera=arg('camera').lower(), tof=arg('tof').lower(),
+                       camera=arg('camera').lower(), tof=arg('tof').lower(), mega=arg('mega').lower(),
                        cameras=load_cameras(os.path.join(get_package_share_directory('realsense_d455'),
                                                          'config', 'cameras.yaml')))
-        joints, imu, lidars, cameras, tofs = plan.joints, plan.imu, plan.lidars, plan.cameras, plan.tofs
+        joints, imu, lidars, cameras, tofs, mega = (plan.joints, plan.imu, plan.lidars, plan.cameras, plan.tofs,
+                                                    plan.mega)
         cm = plan.ros2_control
         notes.append(LogInfo(msg='\n'.join(plan.lines + (
-            [] if cm else ['No limb and no IMU: no controller_manager, only the LiDARs, cameras and ToFs.']))))
+            [] if cm else ['No limb and no IMU: no controller_manager, only the LiDARs, cameras, ToFs and Mega.']))))
     description_args = ' '.join(
         [f'joints:={joints}', f'imu:={str(imu).lower()}', f'port_imu:={arg("port_imu")}',
          f'"imu_axes:={arg("imu_axes")}"'] +
@@ -285,6 +292,13 @@ def launch_setup(context):
             extra.append(driver('tof_port', name, [
                 exe, '--ros-args', '-r', f'__node:={name}', '-r', f'__ns:=/{namespace}' if namespace else '__ns:=/',
                 '--params-file', a010, '-p', f'port:={port}', '-p', f'frame_id:={name}_optical_frame']))
+    if mega:
+        # mega_hub_node.py opens its port exclusively itself, so driver_port doesn't lock it.
+        cfg = os.path.join(get_package_share_directory('mega_hub'), 'config', 'mega_hub.yaml')
+        exe = os.path.join(get_package_prefix('mega_hub'), 'lib', 'mega_hub', 'mega_hub_node.py')
+        extra.append(driver('mega_port', MEGA, [
+            exe, '--ros-args', '-r', f'__node:={MEGA}', '-r', f'__ns:=/{namespace}' if namespace else '__ns:=/',
+            '--params-file', cfg, '-p', f'port:={mega}', '-p', f'gps_names:={GPS}', '-p', f'ir_names:={IRS}']))
     if imu:
         # imu_sensor_broadcaster publishes on its own ~/imu; the stack's IMU is <namespace>/imu.
         base = f'/{namespace}' if namespace else ''
@@ -299,7 +313,7 @@ def launch_setup(context):
                       parameters=[{'hardware': arg('hardware'), 'mirror': mirror, 'joints': joints,
                                    'lidars': [n for n, _ in lidars] or [''],
                                    'cameras': [n for n, _ in cameras] or [''],
-                                   'tofs': [n for n, _ in tofs] or ['']}]))
+                                   'tofs': [n for n, _ in tofs] or [''], 'mega': bool(mega)}]))
     foxglove = arg('foxglove').lower() in ('true', '1', 'yes')
     bridge = []
     if foxglove:
@@ -307,7 +321,10 @@ def launch_setup(context):
         extra.append(Node(package='six_leg_bringup', executable='state_monitor.py', name='state_monitor',
                           namespace=namespace, parameters=[{'joints': order, 'scans': scans or [''],
                                                                    'cameras': [under(n) for n, _ in cameras] or [''],
-                                                                   'tofs': [under(n) for n, _ in tofs] or ['']}],
+                                                                   'tofs': [under(n) for n, _ in tofs] or [''],
+                                                                   'gps': [f'{under(n)}/fix' for n in GPS] if mega else [''],
+                                                                   'irs': [f'{under(n)}/range' for n in IRS] if mega else [''],
+                                                                   'mega': under(MEGA) if mega else ''}],
                           output='both'))
         port = int(arg('foxglove_port'))
         if port:

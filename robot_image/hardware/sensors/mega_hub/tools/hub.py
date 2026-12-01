@@ -8,10 +8,14 @@ check.
 Packets from the board: AA 55 | type u8 | source u8 | seq u16 | t_us u64 | len u16 | payload | crc u16
 (little-endian; crc: CRC-16/CCITT, poly 0x1021, init 0xFFFF, over type..payload). Commands to it:
 AA 55 | cmd u8 | target u8 | len u16 | payload | crc u16 (crc over cmd..payload).
-Opening the port restarts the Mega: its packets start about 2 s later, with a version packet.
+Opening the port restarts the Mega: its packets start about 2 s later, with a version packet. The port is
+opened exclusively: while the robot stack has it, `devices` (r on arduino_mega) lets go of it first.
+Also the helpers mega_hub_node.py uses: ir_range, ClockOffset, navsat.
 """
 import argparse
+import collections
 import glob
+import math
 import struct
 import sys
 import time
@@ -124,6 +128,86 @@ def ir(payload: bytes) -> dict:
     return dict(seq=seq, adc=adc)
 
 
+IR_VOLTS = 5.0 / 1023       # one ADC step: the Mega's 5 V reference over 10 bits
+
+
+def ir_range(volts: float, scale: float, exponent: float, min_range: float, max_range: float) -> float:
+    """An IR's distance (m) from its voltage by its calibration, d = scale * V^-exponent, the way
+    sensor_msgs/Range wants it (REP 117): +inf past max_range (nothing there), -inf under min_range."""
+    d = scale * volts ** -exponent if volts > 0 else math.inf
+    if d > max_range:
+        return math.inf
+    if d < min_range:
+        return -math.inf
+    return d
+
+
+class ClockOffset:
+    """The board's time (us) on the host's clock (ns). Arrival - board time is the USB delay plus the two
+    clocks' offset, which drifts: the Mega's ceramic resonator runs 0.65 % slow on PN54 (6.5 ms a second).
+    So: in each `bin` s of board time, the packet that came with the least delay (the least arrival - board
+    time once the drift fitted so far is taken out: 3 ms of it in a bin, more than the delays differ), and
+    a straight line through those of the last `window` s (least squares): the offset and its drift. A GPS packet is stamped with its frame's first byte, about 28 ms before it can be sent, so
+    it is never a bin's least while IR packets come; its time going back by that much is no restart. The
+    board's time going back by more than 1 s is: start over."""
+
+    RESTART_US = 1_000_000
+
+    def __init__(self, window: float = 30.0, bin: float = 0.5):
+        self.window = int(window / bin)                 # bins
+        self.bin_us = int(bin * 1e6)
+        self.bins = collections.OrderedDict()           # bin number -> (board us, offset ns, less drift): its least
+        self.latest = None                              # the latest board time seen
+        self.fit = None                                 # (board us, offset ns there, slope ns/us)
+
+    def add(self, arrival_ns: int, board_us: int) -> None:
+        if self.latest is not None and board_us < self.latest - self.RESTART_US:
+            self.bins.clear()
+            self.latest = None
+        self.latest = board_us if self.latest is None else max(self.latest, board_us)
+        offset = arrival_ns - board_us * 1000
+        flat = offset - (self.fit[2] * board_us if self.fit else 0.0)
+        k = board_us // self.bin_us
+        new_bin = k not in self.bins
+        if new_bin or flat < self.bins[k][2]:
+            self.bins[k] = (board_us, offset, flat)
+            if new_bin and k != max(self.bins):         # a late packet's bin, before the newest: keep the order
+                self.bins = collections.OrderedDict(sorted(self.bins.items()))
+        while next(iter(self.bins)) < k - self.window:
+            self.bins.popitem(last=False)
+        if new_bin or len(self.bins) < 3:               # a bin done (or still starting): fit again
+            self.refit()
+
+    def refit(self):
+        done = [(t, o) for t, o, _ in self.bins.values()]
+        done = done[:-1] if len(done) >= 3 else done
+        if len(done) < 2:
+            t, o = min(done, key=lambda x: x[1])
+            self.fit = (t, o, 0.0)
+            return
+        mt = sum(t for t, _ in done) / len(done)
+        mo = sum(o for _, o in done) / len(done)
+        slope = sum((t - mt) * (o - mo) for t, o in done) / sum((t - mt) ** 2 for t, _ in done)
+        self.fit = (mt, mo, slope)
+
+    def host_ns(self, board_us: int) -> int:
+        t, o, slope = self.fit
+        return int(board_us * 1000 + o + slope * (board_us - t))
+
+
+def navsat(pvt: dict) -> dict:
+    """NAV-PVT's fields -> sensor_msgs/NavSatFix's: status 0 (fix) with a 2D or 3D fix the receiver
+    trusts, else -1 and NaN; altitude above the WGS84 ellipsoid (NaN on a 2D fix); the diagonal
+    covariance from its horizontal and vertical accuracy (type 2, diagonal known)."""
+    if not (pvt['fix_ok'] and pvt['fix_type'] in (2, 3, 4)):
+        return dict(status=-1, latitude=math.nan, longitude=math.nan, altitude=math.nan,
+                    position_covariance=[0.0] * 9, position_covariance_type=0)
+    h2, v2 = pvt['h_acc_m'] ** 2, pvt['v_acc_m'] ** 2
+    return dict(status=0, latitude=pvt['lat'], longitude=pvt['lon'],
+                altitude=pvt['height_m'] if pvt['fix_type'] != 2 else math.nan,
+                position_covariance=[h2, 0.0, 0.0, 0.0, h2, 0.0, 0.0, 0.0, v2], position_covariance_type=2)
+
+
 def find_port() -> Optional[str]:
     for pattern in ('/dev/six_leg/arduino_mega', '/dev/serial/by-id/usb-1a86_USB_Serial*'):
         found = sorted(glob.glob(pattern))
@@ -134,7 +218,7 @@ def find_port() -> Optional[str]:
 
 def read(port: str, seconds: float) -> Iterator[Packet]:
     import serial
-    with serial.Serial(port, BAUD, timeout=0.1) as s:
+    with serial.Serial(port, BAUD, timeout=0.1, exclusive=True) as s:
         r = Reader()
         s.write(command(CMD_VERSION, BOARD))
         end = time.monotonic() + seconds
@@ -148,7 +232,7 @@ def read(port: str, seconds: float) -> Iterator[Packet]:
 def show_ir(port: str):
     """The six IR inputs live, until Ctrl-C: each one's median over 0.2 s, in volts of the Mega's 5 V."""
     import serial
-    with serial.Serial(port, BAUD, timeout=0.05) as s:
+    with serial.Serial(port, BAUD, timeout=0.05, exclusive=True) as s:
         r = Reader()
         window, shown = [], time.monotonic()
         try:
@@ -180,7 +264,7 @@ def main():
         return show_ir(port)
     counts, last_pvt, last_ir, other = {}, {}, None, {}
     import serial
-    with serial.Serial(port, BAUD, timeout=0.1) as s:
+    with serial.Serial(port, BAUD, timeout=0.1, exclusive=True) as s:
         r = Reader()
         s.write(command(CMD_VERSION, BOARD))
         # Opening the port restarts the Mega, and the GPS keep their RX off for a moment after it: ask

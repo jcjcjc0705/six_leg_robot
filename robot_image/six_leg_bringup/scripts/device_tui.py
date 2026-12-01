@@ -9,9 +9,9 @@ The stack is the container's own (SIX_LEG_NAMESPACE, set by its compose file: / 
 
 One row per ros2_control hardware component (a limb's DM motors, its wheel or gripper, the IMU, or the
 simulator's): its port and whether it is plugged in (from robot_description), its lifecycle state,
-and the controllers that use it with theirs. Then the LiDARs and cameras, whose drivers are nodes,
-not ros2_control (each lidar_port or camera_port in this stack's namespace, driver_port.py: its
-state, and the scan or color image rate). Below, the named ports (/dev/six_leg/*) this stack doesn't
+and the controllers that use it with theirs. Then the LiDARs, cameras, ToFs and the Arduino Mega, whose
+drivers are nodes, not ros2_control (each lidar_port, camera_port, tof_port or mega_port in this stack's
+namespace, driver_port.py: its state, and the rate of its scan, color image, depth image or IR). Below, the named ports (/dev/six_leg/*) this stack doesn't
 use. A stack of LiDARs and cameras alone has no controller_manager (its robot_description has no
 ros2_control block): only their rows.
 
@@ -28,8 +28,8 @@ Keys:
   On a LiDAR: a starts its scan (the driver's start_scan), or after r takes the port back and starts
   the driver; d stops the scan (stop_scan: the motor stops too, the port stays held); r stops the
   driver and lets go of the port, for tmini_ui.py.
-  On a camera or ToF: r stops its driver, so realsense-viewer, rs-* tools, a010.py or a010_ui.py can
-  open it; a starts it again.
+  On a camera, ToF or the Mega: r stops its driver, so realsense-viewer, rs-* tools, a010.py,
+  a010_ui.py or hub.py can open it; a starts it again.
   q        quit
 Starting a DM limb enables its motors (zero gains until a controller commands); stopping or
 releasing it disables them, so a loaded joint drops: both ask first. Starting any device while a DM
@@ -57,12 +57,13 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profi
 from rclpy.signals import SignalHandlerOptions
 from rclpy.utilities import remove_ros_args
 from sensor_msgs.msg import CameraInfo, LaserScan
-from std_msgs.msg import String
+from std_msgs.msg import Float32MultiArray, String
 from std_srvs.srv import Empty, Trigger
 
 # driver_port.py's node names -> the kind of device, the topic to count, its type
 DRIVERS = {'lidar_port': ('LiDAR', 'scan', LaserScan), 'camera_port': ('camera', 'color/camera_info', CameraInfo),
-           'tof_port': ('ToF', 'depth/camera_info', CameraInfo)}
+           'tof_port': ('ToF', 'depth/camera_info', CameraInfo),
+           'mega_port': ('Mega', 'ir_voltages', Float32MultiArray)}
 STATE_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 KINDS = [('damiao', 'DM motors'), ('oid_wheel', 'wheel'), ('wheeltec_gripper', 'gripper'),
          ('cmp10a', 'IMU'), ('IsaacSimImu', 'Isaac IMU'), ('isaac_sim', 'Isaac'), ('mock', 'mock')]
@@ -179,8 +180,8 @@ class DeviceTui(Node):
 
     def driver_names(self):
         """The LiDAR and camera rows, in the order shown: LiDARs, then cameras (with self.lock held)."""
-        order = {'LiDAR': 0, 'camera': 1, 'ToF': 2}
-        return sorted(self.drivers, key=lambda n: (order.get(self.drivers[n]['kind'], 3), n))
+        order = {'LiDAR': 0, 'camera': 1, 'ToF': 2, 'Mega': 3}
+        return sorted(self.drivers, key=lambda n: (order.get(self.drivers[n]['kind'], 4), n))
 
     def rate(self, name):
         now = time.monotonic()
@@ -207,6 +208,9 @@ class DeviceTui(Node):
         if d['kind'] == 'camera':
             return f'{name}: ' + ('driver started, images in a few s' if take else
                                   'driver stopped: realsense-viewer can open it now (a starts it again)')
+        if d['kind'] == 'Mega':
+            return f'{name}: ' + ('driver started; the Mega restarts, data in about 2 s' if take else
+                                  'driver stopped, port free: hub.py can open it now (a starts it again)')
         if d['kind'] == 'ToF':
             return f'{name}: ' + ('driver started, frames in 1-2 s' if take else
                                   'driver stopped, port free: a010_ui.py can open it now (a starts it again)')
@@ -311,7 +315,7 @@ class DeviceTui(Node):
         if self.selected >= len(comps):
             name = lidars[self.selected - len(comps)]
             held = self.drivers[name]['state'] == 'running'
-            camera = self.drivers[name]['kind'] in ('camera', 'ToF')
+            camera = self.drivers[name]['kind'] in ('camera', 'ToF', 'Mega')      # no scan to start or stop
             if ch == ord('r'):
                 self.run_action(f"releasing {name}", lambda: self.driver_port(name, False))
             elif ch == ord('a') and not held:
@@ -378,11 +382,11 @@ class DeviceTui(Node):
             rate = self.rate(name)
             if d['kind'] == 'camera':
                 where, running, what = 'D455 (USB)', ('streaming' if rate > 1.0 else 'waiting'), 'color'
-            elif d['kind'] == 'ToF':
+            elif d['kind'] in ('ToF', 'Mega'):
                 port = f'/dev/six_leg/{name}'
                 used.add(os.path.realpath(port))
                 where = f'{port} {"ok" if os.path.exists(port) else "MISSING"}'
-                running, what = ('streaming' if rate > 1.0 else 'waiting'), 'depth'
+                running, what = ('streaming' if rate > 1.0 else 'waiting'), 'depth' if d['kind'] == 'ToF' else 'IR'
             else:
                 port = f'/dev/six_leg/{name}'
                 used.add(os.path.realpath(port))

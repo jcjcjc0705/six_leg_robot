@@ -104,6 +104,31 @@ python3 tools/hub.py --monver       # 透過 Mega 問兩顆 GPS 的版本（收�
 python3 tools/hub.py --ir           # 即時看六路紅外線的電壓，Ctrl-C 結束
 ```
 
+`hub.py` 獨佔打開序列埠。stack 在跑時，要先在 `devices` 選 `arduino_mega` 按 `r` 放開，用完按 `a`。
+
+## ROS 2（`scripts/mega_hub_node.py`）
+
+`six_leg_bringup` 的 bringup 在 `/dev/six_leg/arduino_mega` 存在時啟動它（`mega:=auto`，照 `DEVICES`）。它的 node 叫 `arduino_mega`，由 `driver_port.py`（node `mega_port`）啟動，結束了 2 s 後重開。
+
+| topic | 型別 | 內容 |
+|---|---|---|
+| `/gps_up/fix`、`/gps_down/fix` | `sensor_msgs/NavSatFix` | 5 Hz，frame `gps_up`、`gps_down`。緯度、經度、WGS84 橢球高，共變異數取接收機回報的水平、垂直精度的平方。沒有 2D／3D 定位時 status −1，數值是 NaN |
+| `/ir_lf/range` … `/ir_arm_r/range` | `sensor_msgs/Range`（INFRARED） | 100 Hz，frame `ir_<肢>`（A0–A5 依序是 lf、lr、rf、rr、arm_l、arm_r）。距離 d = `ir_scale` × V^−`ir_exponent`；超過 1.5 m 是 +inf（前面沒東西），20 cm 以內是 −inf（REP 117） |
+| `/arduino_mega/ir_voltages` | `std_msgs/Float32MultiArray` | 六路電壓（V，A0–A5），100 Hz，校正用 |
+
+- **時間**：stamp 是 Mega 的時間換到 AIPC 的時鐘上（`hub.ClockOffset`）。
+  - Mega 相容板用陶瓷振盪器，時鐘比 PN54 慢 0.65%，每秒差 6.5 ms，所以偏差不是固定值。
+  - 把 Mega 的時間每 0.5 s 分一格，每格取 USB 延遲最小的那一包（先扣掉已經估到的漂移），對最近 30 s 的這些點擬合一條直線，同時得到偏差和漂移。
+  - Mega 的時間倒退超過 1 s，就當成重開，從頭估。
+- **啟動**：打開序列埠會讓 Mega 重開，約 2 s 後先收到版本。協定版本不是 1 就不讀。
+- **斷線**：序列埠不見，或超過 1 s 沒有封包，就關掉，每 2 s 重試一次。
+- **警告**：Mega 每秒回報的計數（壞幀、輸入緩衝滿）有增加時，會記一行警告。
+- **換算參數**（`config/mega_hub.yaml`）：還沒逐顆校正，先用規格書的典型曲線（20 cm 2.5 V、150 cm 約 0.45 V）。實測一顆時，20 cm 2.4 V、50 cm 1.3 V，用這條曲線換算出來是 22 cm、44 cm。
+- **診斷**：`state_monitor` 的 diagnostics 有 `gps_up`、`gps_down`（頻率、有沒有定位、精度）和 `ir`（頻率、六顆的距離）。沒有定位不算錯：室內，或朝地板的那一顆，本來就收不到。
+- **`devices`**：列出 `arduino_mega`，數的是紅外線的電壓頻率。
+- **Foxglove**：「IR distance」圖畫六顆的距離。
+- **座標框**：GPS 和紅外線的座標框在 `six_leg_bringup/urdf/six_leg.urdf.xacro`（`gps_<up|down>_xyz`、`ir_<肢>_xyz`），位置都是暫定的，裝上去量好再改。
+
 ## 實測（PN54，2026-12-01）
 
 - **接線**：
@@ -116,17 +141,19 @@ python3 tools/hub.py --ir           # 即時看六路紅外線的電壓，Ctrl-C
   - `--monver` 兩顆都回應。
 - **GPS 重開**：用 UBX-CFG-RST 把 GPS（下）硬體重開，它回到出廠的 NMEA。3 s 內韌體重新設好，NAV-PVT 恢復 5 筆/s。
 - **紅外線**：6 顆依序在前面約 20 cm 擋手，都升到 2.1–3.6 V，移開後回到 0–0.4 V。rf、rr（A2、A3）擺得很近，同時升高，還沒確認有沒有對調。
+- **ROS 2 node**（用這次的程式另外建的測試 image，只開 Mega，ROS domain 57）：
+  - NavSatFix 兩顆都是 5.0 Hz，Range 六顆和 `ir_voltages` 都約 99.4 Hz。
+  - 從 stamp 到收到：紅外線 0.3–3.4 ms（中位數 2.5）；GPS 27.5–31.4 ms，因為一幀 100 bytes 在 38400 baud 要傳 26 ms，stamp 是第一個 byte 的時間。
+  - Mega 的時鐘比 PN54 慢 6518 ppm。
+  - CPU：node 約 10%，`state_monitor` 約 15%。
+  - diagnostics、`/tf_static` 的 8 個座標框、`devices` 的列都正常。
 - 在室內，沒有定位。
 
 ## 要做的
 
-- **AIPC 端的 driver node**（不用 ros2_control：沒有要跟關節同一個週期讀的東西）：
-  - 讀 `/dev/six_leg/arduino_mega`，解析用 `tools/hub.py`。
-  - 啟動時要版本，協定版本對不上就拒絕啟動。
-  - 把 Mega 的時鐘對到 AIPC 的時鐘：取「收到時間減 Mega 時間」的最小值，跟 `experiment_start` 估時鐘偏差的做法一樣。
-  - GPS：每顆一個 namespace，發 `sensor_msgs/NavSatFix`。
-  - 紅外線：每顆一個 `sensor_msgs/Range`（m），超出 20–150 cm 時標無效；換算用 `gp2y0a02_ir` 的校正曲線。
-  - Mega 超過 0.5 s 沒資料就警告；安全層把沒資料的紅外線當成不可用。
+- 紅外線逐顆校正：每顆量幾個距離，擬合 `ir_scale`、`ir_exponent`，寫進 `config/mega_hub.yaml`。
+- 安全層把沒資料的紅外線當成不可用。
+- 量好 GPS 和紅外線裝在哪裡，更新 URDF 的座標框。
 - 只擋 rf 一顆，確認 A2、A3 有沒有對調。
 - 天線放到室外，確認兩顆都定得到位。
 - 兩顆 GPS 的 PPS 接 D2、D3，用來對時。

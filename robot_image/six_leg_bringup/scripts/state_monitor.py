@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The stack's motors, IMU and LiDARs as diagnostics, for Foxglove (or rqt_robot_monitor).
+"""The stack's motors and sensors as diagnostics, for Foxglove (or rqt_robot_monitor).
 
     ros2 run six_leg_bringup state_monitor.py        (bringup.launch.py starts it with foxglove:=true)
 
@@ -8,15 +8,17 @@ namespace): one status per joint from dynamic_joint_states (every state interfac
 position, velocity, effort or current, temperatures, error code, ...), one for the IMU from `imu`,
 one per LiDAR (`scans`: its scan rate and how many beams returned), one per camera (`cameras`: its
 depth and color rates and sizes, from their camera_info, not the images), one per ToF (`tofs`: its depth
-rate and size, likewise), and one per ros2_control hardware
-component (controller_manager's list, every 2 s). Foxglove's
+rate and size, likewise), one per GPS (`gps`: its NavSatFix rate and whether it has a fix; no fix is
+not a fault: indoors, or the one facing the floor), one for the six IR (`irs`: their Range rate and
+distances), and one per ros2_control hardware component (controller_manager's list, every 2 s). Foxglove's
 Diagnostics panels list them by name, coloured by level:
   ERROR  the driver reports a fault, a temperature is at or above temperature_error, the IMU
-         sends NaN (its driver has no data), or a LiDAR's port is missing or held by another program
+         sends NaN (its driver has no data), or a LiDAR's or the Arduino Mega's port is missing or held by
+         another program
   WARN   a temperature is at or above temperature_warn, the IMU comes slower than imu_min_rate, a
          LiDAR scans slower than lidar_min_rate, a camera stream comes slower than camera_min_rate or a
-         ToF slower than tof_min_rate, or a LiDAR's, camera's or ToF's driver is released for a tool
-         (driver_port.py)
+         ToF slower than tof_min_rate, a GPS slower than gps_min_rate, the IR slower than ir_min_rate, or
+         a LiDAR's, camera's, ToF's or the Mega's driver is released for a tool (driver_port.py)
   STALE  nothing new for stale_after seconds
 A hardware component that isn't active for 3 s (it didn't start: a motor not answering, ...; or it
 was set unconfigured on purpose) is an ERROR, and logged once with the commands to retry it.
@@ -33,7 +35,7 @@ from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
-from sensor_msgs.msg import CameraInfo, Imu, LaserScan
+from sensor_msgs.msg import CameraInfo, Imu, LaserScan, NavSatFix, NavSatStatus, Range
 from std_msgs.msg import String
 
 OK, WARN, ERROR, STALE = (DiagnosticStatus.OK, DiagnosticStatus.WARN, DiagnosticStatus.ERROR,
@@ -102,6 +104,7 @@ class StateMonitor(Node):
             self.create_subscription(String, topic.rsplit('/', 1)[0] + '/lidar_port/state',
                                      lambda m, t=topic: self.ports.__setitem__(t, m.data), latched)
         self.setup_cameras(latched)
+        self.setup_mega(latched)
         self.pub = self.create_publisher(DiagnosticArray, 'diagnostics', 10)
         self.create_timer(self.period, self.publish)
         # name -> [state label, since (monotonic), reported]
@@ -127,6 +130,81 @@ class StateMonitor(Node):
                                              qos_profile_sensor_data)
                 self.create_subscription(String, f'{ns}/{port_node}/state',
                                          lambda m, c=cam: c.__setitem__('port', m.data), latched)
+
+    def setup_mega(self, latched):
+        """The Arduino Mega's entries: topic -> [receive times, last message] for each GPS (`gps`, NavSatFix)
+        and IR (`irs`, Range), and its driver_port's state (`mega`: that node's namespace)."""
+        self.gps_min_rate = self.declare_parameter('gps_min_rate', 3.0).value
+        self.ir_min_rate = self.declare_parameter('ir_min_rate', 50.0).value
+        self.mega_port = 'running'
+        self.gps, self.irs = {}, {}
+        for param, entries, msg_type, keep in (('gps', self.gps, NavSatFix, 30), ('irs', self.irs, Range, 400)):
+            for topic in [t for t in self.declare_parameter(param, ['']).value if t]:
+                entries[topic] = [collections.deque(maxlen=keep), None]
+                self.create_subscription(msg_type, topic, lambda m, e=entries[topic]: self.on_message(e, m),
+                                         qos_profile_sensor_data)
+        mega = self.declare_parameter('mega', '').value
+        if mega:
+            self.create_subscription(String, f'{mega}/mega_port/state',
+                                     lambda m: setattr(self, 'mega_port', m.data), latched)
+
+    @staticmethod
+    def on_message(entry, msg):
+        entry[0].append(time.monotonic())
+        entry[1] = msg
+
+    def mega_problem(self):
+        """The Mega's driver as (level, message) while it isn't running, else None."""
+        return {'released': (WARN, 'driver released for a tool (devices: a takes it back)'),
+                'busy': (ERROR, 'another program has the port'),
+                'missing': (ERROR, 'port not there (unplugged?)')}.get(self.mega_port)
+
+    def gps_status(self, topic, times, msg, now):
+        name = topic.strip('/').split('/')[-2]            # /gps_up/fix -> gps_up
+        s = DiagnosticStatus(name=name, hardware_id=name)
+        rate = sum(1 for t in times if t > now - 2.0) / 2.0
+        age = now - times[-1] if times else float('inf')
+        fix = msg is not None and msg.status.status >= NavSatStatus.STATUS_FIX
+        problem = self.mega_problem()
+        if problem:
+            s.level, s.message = problem
+        elif age > 2.0:
+            s.level, s.message = STALE, 'nothing yet' if msg is None else f'nothing for {age:.1f} s'
+        elif rate < self.gps_min_rate:
+            s.level, s.message = WARN, f'{rate:.1f} Hz, below {self.gps_min_rate:.0f}'
+        else:
+            s.level = OK
+            s.message = f'{rate:.1f} Hz  ' + (f'fix ±{math.sqrt(msg.position_covariance[0]):.1f} m' if fix else 'no fix')
+        s.values = [KeyValue(key='driver', value=self.mega_port), KeyValue(key='rate (Hz)', value=f'{rate:.1f}'),
+                    KeyValue(key='age (s)', value=f'{age:.3f}' if times else '-')]
+        if fix:
+            s.values += [KeyValue(key='latitude longitude (deg)', value=f'{msg.latitude:.7f} {msg.longitude:.7f}'),
+                         KeyValue(key='altitude (m)', value=f'{msg.altitude:.1f}'),
+                         KeyValue(key='horizontal accuracy (m)', value=f'{math.sqrt(msg.position_covariance[0]):.1f}')]
+        return s
+
+    def ir_status(self, now):
+        s = DiagnosticStatus(name='ir', hardware_id='arduino_mega')
+        rates, ages, parts = [], [], []
+        for topic, (times, msg) in self.irs.items():
+            name = topic.strip('/').split('/')[-2]        # /ir_lf/range -> ir_lf
+            rates.append(sum(1 for t in times if t > now - 1.0))
+            ages.append(now - times[-1] if times else float('inf'))
+            text = ('-' if msg is None else 'far' if msg.range == float('inf') else
+                    'near' if msg.range == float('-inf') else f'{msg.range:.2f} m')
+            parts.append(f'{name[3:]} {text}')
+            s.values.append(KeyValue(key=name, value=text))
+        problem = self.mega_problem()
+        if problem:
+            s.level, s.message = problem
+        elif max(ages) > 1.0:
+            s.level, s.message = STALE, 'nothing yet' if min(ages) == float('inf') else f'nothing for {max(ages):.1f} s'
+        elif min(rates) < self.ir_min_rate:
+            s.level, s.message = WARN, f'{min(rates)} Hz, below {self.ir_min_rate:.0f}'
+        else:
+            s.level, s.message = OK, f'{min(rates)} Hz  ' + '  '.join(parts)
+        s.values = [KeyValue(key='driver', value=self.mega_port), KeyValue(key='rate (Hz)', value=str(min(rates)))] + s.values
+        return s
 
     @staticmethod
     def on_camera_info(entry, msg):
@@ -319,6 +397,9 @@ class StateMonitor(Node):
             out.status.append(self.imu_status(now))
         out.status += [self.scan_status(t, times, msg, now) for t, (times, msg) in self.scans.items()]
         out.status += [self.camera_status(ns, cam, now) for ns, cam in self.cameras.items()]
+        out.status += [self.gps_status(t, times, msg, now) for t, (times, msg) in self.gps.items()]
+        if self.irs:
+            out.status.append(self.ir_status(now))
         out.status += [self.hardware_status(n, label, since, now)
                        for n, (label, since, _) in sorted(self.hardware.items())]
         if out.status:
