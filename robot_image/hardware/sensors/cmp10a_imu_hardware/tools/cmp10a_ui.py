@@ -9,8 +9,8 @@ Live data and plots, the module's settings (read, write to RAM, save to flash), 
 accelerometer level calibration, heading reset, a still measurement saved as JSON, and factory reset.
 Writes take effect at once but are lost at power-off until "Save to flash".
 
-The port is opened exclusively: with the stack running, first
-    ros2 control set_hardware_component_state imu unconfigured
+The port is opened exclusively: with the ros2_control driver running, first
+    ros2 control set_hardware_component_state <its component> unconfigured
 and afterwards set it back to active. The live state is also written to a telemetry file
 (CMP10A_TELEMETRY, default /tmp/cmp10a_ui_telemetry.json) for other programs, since nothing else
 can open the port while this window has it.
@@ -46,7 +46,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cmp10a import (  # noqa: E402
     ALGORITHMS, BANDWIDTHS, BAUD_CODES, BAUDS, CAL_ACCEL, CAL_HEADING, G, OFFSETS, ORIENTS, PACKETS,
     RATES, REG, REG_AXIS6, REG_BANDWIDTH, REG_BAUD, REG_GYROCALITHR, REG_GYROCALTIME, REG_LEDOFF,
-    REG_ORIENT, REG_RRATE, REG_RSW, REG_WZSTATIC, REG_WZTIME, REGISTERS, ROBOT_SETTINGS, Cmp10a,
+    REG_ORIENT, REG_RRATE, REG_RSW, REG_WZSTATIC, REG_WZTIME, REGISTERS, RECOMMENDED, Cmp10a,
     ImuError, find_ports, tilt_deg,
 )
 
@@ -115,7 +115,7 @@ STRINGS: Dict[str, tuple] = {
                 "{n} 種封包 × {hz} Hz：需要 {need:,} bps，可用 {have:,}"),
     "bw_over": ("  TOO MUCH: raise the baud rate or send less", "  太多：提高速率或減少封包"),
     "read_settings": ("Read", "讀取"),
-    "recommended": ("Robot settings", "機器人建議值"),
+    "recommended": ("Recommended", "建議值"),
     "write": ("Write (RAM)", "寫入（RAM）"),
     "save_flash": ("Save to flash", "存入 flash"),
     "state_same": ("as read from the module", "跟模組讀到的一樣"),
@@ -155,8 +155,8 @@ STRINGS: Dict[str, tuple] = {
     "offsets_read": ("Read", "讀取"),
     "grp_reset": ("Factory reset", "恢復原廠設定"),
     "reset_hint": ("Every register back to the factory's: 9600 baud, 10 Hz, 9-axis, no quaternion. "
-                   "The robot needs its settings again afterwards.",
-                   "所有暫存器回到出廠值：9600 baud、10 Hz、九軸、沒有四元數。之後要重新寫入機器人的設定。"),
+                   "Write the recommended settings again afterwards.",
+                   "所有暫存器回到出廠值：9600 baud、10 Hz、九軸、沒有四元數。之後要重新寫入建議值。"),
     "reset_start": ("Factory reset", "恢復原廠設定"),
     # dialogs
     "dlg_write_title": ("Write to the module", "寫入模組"),
@@ -181,8 +181,8 @@ STRINGS: Dict[str, tuple] = {
     "dlg_reset_title": ("Factory reset", "恢復原廠設定"),
     "dlg_reset": ("Restore every register to the factory's, including 9600 baud and 10 Hz?",
                   "所有暫存器恢復出廠值，包括 9600 baud 和 10 Hz？"),
-    "dlg_reset2": ("Really? Calibrations and the robot's settings are lost.",
-                   "確定嗎？校正結果和機器人的設定都會不見。"),
+    "dlg_reset2": ("Really? Calibrations and the settings written are lost.",
+                   "確定嗎？校正結果和寫入的設定都會不見。"),
     "dlg_read_first": ("Read first", "請先讀取"),
     # log
     "log_ready": ("Ready. Choose the port and Connect.", "就緒。選好序列埠後按連線。"),
@@ -825,7 +825,7 @@ class MainWindow(QMainWindow):
 
     def fill_recommended(self):
         values = dict(self._settings_base or self.settings_values())
-        values.update(ROBOT_SETTINGS)
+        values.update(RECOMMENDED)
         self._load_settings(values)
 
     def _describe(self, reg: int, value: int) -> str:
@@ -1168,7 +1168,7 @@ def main():
     global LANG
     ap = argparse.ArgumentParser(description="CMP10A IMU console")
     ap.add_argument("--lang", choices=["en", "zh"], default="en", help="startup language (default: en)")
-    ap.add_argument("--port", default="", help="connect to this port at start (e.g. /dev/six_leg/imu)")
+    ap.add_argument("--port", default="", help="connect to this port at start (e.g. /dev/ttyUSB0)")
     args, qt_args = ap.parse_known_args()
     LANG = ZH if args.lang == "zh" else EN
 

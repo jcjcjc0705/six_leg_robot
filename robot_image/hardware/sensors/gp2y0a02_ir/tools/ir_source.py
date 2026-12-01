@@ -1,7 +1,7 @@
 """Where ir_ui.py gets the IR voltages from (no Qt):
 
-  HubIr    a sensor hub board: mega_hub's protocol (version 2: IR in millivolts), which the Arduino Mega's firmware
-           speaks, or another board's. Needs mega_hub/tools/hub.py beside this package (hub_module()).
+  HubIr    a sensor hub board's analog pins: mega_hub's protocol (version 3), which the Arduino Mega's firmware
+           speaks, or another board's; it sends millivolts. Needs mega_hub's hub.py (hub_module()).
   TextIr   any board that prints a line of numbers for each reading on a serial port (an Arduino, ESP32, Pico, ...):
            up to six, in A0-A5 order, separated by spaces or commas, as volts, millivolts, or ADC counts of a
            given full scale (1023 at 5 V for a 10-bit 5 V board, 4095 at 3.3 V for a 12-bit 3.3 V one).
@@ -10,6 +10,7 @@ Both: open(...), close(), is_open, error, port, readings(since) -> [(host time, 
 The GP2Y0A02 itself only gives a voltage (up to about 2.8 V): something has to read it.
 """
 import collections
+import glob
 import importlib.util
 import os
 import re
@@ -39,10 +40,17 @@ def parse_line(line: str, unit: str) -> Optional[List[float]]:
 
 
 def hub_module():
-    """mega_hub's hub.py when it is beside this package (robot_image/hardware/sensors), else None."""
-    path = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'mega_hub',
-                                         'tools', 'hub.py'))
-    if not os.path.exists(path):
+    """mega_hub's hub.py: boards/mega_hub beside this package's sensors/ folder, or the installed mega_hub
+    package; else None."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    paths = [os.path.normpath(os.path.join(here, '..', '..', '..', 'boards', 'mega_hub', 'tools', 'hub.py'))]
+    try:
+        from ament_index_python.packages import get_package_prefix
+        paths.append(os.path.join(get_package_prefix('mega_hub'), 'lib', 'mega_hub', 'hub.py'))
+    except Exception:           # no ROS, or no mega_hub
+        pass
+    path = next((p for p in paths if os.path.exists(p)), None)
+    if path is None:
         return None
     spec = importlib.util.spec_from_file_location('hub', path)
     module = importlib.util.module_from_spec(spec)
@@ -50,12 +58,39 @@ def hub_module():
     return module
 
 
-class HubIr:
-    """The six IR of a sensor hub board."""
+def serial_ports():
+    """Every USB serial port, each once: the names udev rules give (a link in a /dev folder) first, then
+    /dev/serial/by-id, then ttyUSB / ttyACM."""
+    links = [p for p in sorted(glob.glob('/dev/*/*')) if os.path.islink(p)
+             and not p.startswith(('/dev/char/', '/dev/serial/'))
+             and re.fullmatch(r'tty(USB|ACM)\d+', os.path.basename(os.path.realpath(p)))]
+    seen, out = set(), []
+    for p in links + sorted(glob.glob('/dev/serial/by-id/*')) + sorted(glob.glob('/dev/ttyUSB*') +
+                                                                       glob.glob('/dev/ttyACM*')):
+        real = os.path.realpath(p)
+        if real not in seen:
+            seen.add(real)
+            out.append(p)
+    return out
 
-    def __init__(self, hub):
+
+class HubIr:
+    """Up to six analog pins of a sensor hub board (A0-A5 by default), through a hub.Link it opens."""
+
+    def __init__(self, hub, pins=(0, 1, 2, 3, 4, 5)):
         self.hub = hub
+        self.pins = list(pins)
         self.link = hub.Link()
+        self.lock = threading.Lock()
+        self.ir = collections.deque(maxlen=KEEP)
+        self.link.on_analog(self._on_analog)
+        self.link.analog_pins = self.pins           # sent once the board has started
+
+    channels = property(lambda self: len(self.pins))
+
+    def _on_analog(self, volts, t_us, now):
+        with self.lock:
+            self.ir.append((now, [volts.get(p, 0.0) for p in self.pins]))
 
     @property
     def is_open(self) -> bool:
@@ -73,13 +108,13 @@ class HubIr:
     def version(self):
         return self.link.version
 
-    channels = 6
-
     def open(self, port: str):
+        with self.lock:
+            self.ir.clear()
         self.link.open(port)
 
     def ask_version(self):
-        self.link.send(self.hub.CMD_VERSION, self.hub.BOARD)
+        self.link.ask_version()
 
     @property
     def opened_at(self) -> float:
@@ -89,11 +124,13 @@ class HubIr:
         self.link.close()
 
     def readings(self, since: float):
-        with self.link.lock:
-            return [(t, v) for t, v in self.link.ir if t >= since]
+        with self.lock:
+            return [(t, v) for t, v in self.ir if t >= since]
 
     def rate(self, window: float = 2.0) -> float:
-        return self.link.rate(self.hub.IR, self.hub.IR_SOURCE, window)
+        now = time.monotonic()
+        with self.lock:
+            return sum(1 for t, _ in self.ir if t > now - window) / window
 
 
 class TextIr:

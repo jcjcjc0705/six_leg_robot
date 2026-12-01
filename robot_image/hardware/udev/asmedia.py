@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
 """這台電腦的 ASMedia USB 控制器（PCI vendor 1b21、類別 USB）：看狀態、關掉 PCIe 省電、重置。
 
-    cd ~/Desktop/screamlab/six_leg_robot
-    python3 robot_image/hardware/udev/asmedia.py            不帶參數：TUI，每秒更新每個控制器的省電、上面接了什麼、
-                                                            系統紀錄裡它的錯誤；p 關掉省電、r 重置（會問）、q 離開
-    python3 robot_image/hardware/udev/asmedia.py status     同樣的內容印一次
-    python3 robot_image/hardware/udev/asmedia.py power      省電（ASPM L1.1、L1.2）還開著就關掉，到下次開機為止；
-                                                            已經關了就不出聲。robot.sh 啟動 stack 前會執行（要 sudo）
-    python3 robot_image/hardware/udev/asmedia.py reset      重置所有 ASMedia 控制器（xhci_hcd 的 unbind、bind），
-                                                            ASMedia 孔上的裝置連不上時手動執行。先列出上面接了什麼，
-                                                            確認後才做（-y：不問）；上面的裝置斷線幾秒後自己回來
+    python3 asmedia.py            不帶參數：TUI，每秒更新每個控制器的省電、上面接了什麼、
+                                  系統紀錄裡它的錯誤；p 關掉省電、r 重置（會問）、q 離開
+    python3 asmedia.py status     同樣的內容印一次
+    python3 asmedia.py power      省電（ASPM L1.1、L1.2）還開著就關掉，到下次開機為止；
+                                  已經關了就不出聲。適合在開始用上面的裝置前執行（要 sudo）
+    python3 asmedia.py reset      重置所有 ASMedia 控制器（xhci_hcd 的 unbind、bind），
+                                  ASMedia 孔上的裝置連不上時手動執行。先列出上面接了什麼，
+                                  確認後才做（-y：不問）；上面的裝置斷線幾秒後自己回來
 
-為什麼：PN54 有一個 ASMedia ASM2142/ASM3142（0000:62:00.0，兩個 USB-A 孔），RealSense 的串流停掉再開時
-它會卡住：省電開著時第一次就卡，關掉後大約十次（realsense_d455 的 README）。卡住後上面的裝置全部連不上
+為什麼：ASMedia ASM2142/ASM3142 USB 控制器在 RealSense 的串流停掉再開時會卡住：實測省電開著時第一次
+就卡，關掉後大約十次一次（realsense_d455 的 README）。卡住後上面的裝置全部連不上
 （系統紀錄 journalctl -k 有 -110、unable to enumerate），拔插、重開驅動都沒用，只能重置控制器或重開機。
 
 寫 /sys 要 root：不是 root 時用 sudo（沒有終端機可以問密碼時用 sudo -n，不行就放棄）。環境變數

@@ -2,7 +2,7 @@
 
 Yahboom CMP10A 十軸 IMU 的 ros2_control SensorInterface：`cmp10a_imu_hardware/Cmp10aImu`，WitMotion 協定，走模組自己的 USB 序列埠（`hw_transport::SerialPort`）。另有讀寫模組設定、校正用的視窗。
 
-機器人上一顆，夾在兩片板子中間，是 RL 觀測和狀態估測的輸入。它接感測器 hub，用自己的 USB（CP2102；裝了金屬殼也只能用 USB），不經過 Arduino Mega，也不經過 CAN（ARCHITECTURE.md 10）。裝置名稱是 `/dev/six_leg/imu`，由 `robot_image/hardware/udev/usb_names.py` 命名；這顆 CP2102 的序號已用 `cp210x_serial.py` 改成 `IMU`，用序號認，插哪個孔都行。
+USB 轉序列晶片是 CP2102，裝了金屬殼的模組只能用 USB。CP2102 的序號常常都是 0001，同款的轉接板分不出來：`udev/cp210x_serial.py` 可以換成自己的序號，再用 `udev/usb_names.py` 依序號取名，插哪個孔都行。
 
 ## 參數
 
@@ -10,7 +10,7 @@ Yahboom CMP10A 十軸 IMU 的 ros2_control SensorInterface：`cmp10a_imu_hardwar
 
 | 參數 | 預設值 | 說明 |
 |---|---|---|
-| `port` | 必填 | 序列埠，例如 `/dev/six_leg/imu` |
+| `port` | 必填 | 序列埠，例如 `/dev/ttyUSB0` |
 | `baud` | `230400` | 跟模組的設定一樣（用 `cmp10a_ui.py` 改） |
 | `state_timeout` | `0.1` | 超過這麼多秒沒收到完整的一組，值變成 NaN。用的程式把 NaN 當成沒有 IMU，不會當成靜止站著 |
 | `axes` | `x y z` | IMU 怎麼裝：機身 x、y、z 各是 IMU 的哪一軸，例如 `-y x z`（IMU 繞 z 轉了 +90°）。只接受旋轉，不接受鏡像 |
@@ -34,29 +34,29 @@ Yahboom CMP10A 十軸 IMU 的 ros2_control SensorInterface：`cmp10a_imu_hardwar
 | `tools/cmp10a.py` | 上面那個視窗用的函式庫。直接執行是唯讀檢查：印出設定、頻率、2 秒的靜止統計 |
 
 ```bash
-# 桌機（conda base 有 PyQt6 和 pyserial）
-cd ~/Desktop/screamlab/six_leg_robot
-python3 robot_image/hardware/sensors/cmp10a_imu_hardware/tools/cmp10a_ui.py --lang zh
-python3 robot_image/hardware/sensors/cmp10a_imu_hardware/tools/cmp10a.py          # 唯讀
-# 機器人 container 裡：ros2 run cmp10a_imu_hardware cmp10a.py（視窗要 PyQt6：apt install python3-pyqt6）
+python3 tools/cmp10a_ui.py --lang zh [--port /dev/ttyUSB0]    # 視窗（要 PyQt6 和 pyserial）
+python3 tools/cmp10a.py [--port /dev/ttyUSB0]                  # 唯讀
+# 裝好這個 package 的 ROS 環境裡：ros2 run cmp10a_imu_hardware cmp10a.py（視窗要 PyQt6：apt install python3-pyqt6）
 ```
+
+序列埠清單先列 udev 規則取的名稱（`/dev/<資料夾>/<名稱>`），再列 `/dev/serial/by-id`、`ttyUSB*`、`ttyACM*`。
 
 - 寫入是寫進模組的 RAM，立刻生效，但斷電會恢復；要按「存入 flash」才會保留。設定分頁的狀態列會顯示「已寫入 RAM，還沒存入 flash」。
 - 改 baud 時，工具跟著切換；新速率收不到資料就切回原本的。
-- 「機器人建議值」會填入下表的設定，按寫入、存入 flash 才會生效。
-- stack 在跑時序列埠被驅動佔著，先放開，用完再恢復（回到 active 會重新 configure，檢查一次設定）：在 stack 的 shell（`docker/scripts/robot.sh`）打 `devices`，選 `imu` 按 `r`，用完按 `a`。同樣的事用指令做：
+- 「建議值」會填入下表的設定，按寫入、存入 flash 才會生效。
+- 驅動在跑時序列埠被它佔著，先放開，用完再恢復（回到 active 會重新 configure，檢查一次設定）：
 
 ```bash
-ros2 control set_hardware_component_state imu unconfigured
+ros2 control set_hardware_component_state <它的 component> unconfigured
 # ... cmp10a_ui.py ...
-ros2 control set_hardware_component_state imu active
+ros2 control set_hardware_component_state <它的 component> active
 ```
 
 - 視窗開著時，即時狀態每 0.2 s 寫進 `/tmp/cmp10a_ui_telemetry.json`（環境變數 `CMP10A_TELEMETRY`），給其他程式讀。
 
-## 模組的設定
+## 建議的設定
 
-存在模組的 flash 裡（2026-11-27）：
+「建議值」填入的設定，也是驅動預期的（configure 會檢查輸出和頻率）：
 
 | 項目 | 設定 |
 |---|---|
@@ -69,11 +69,9 @@ ros2 control set_hardware_component_state imu active
 | z 軸角速度歸零 | 判定時間 500 ms、門檻 300（WZTIME 0x6E、WZSTATIC 0x6F，沒改；名稱是推測的） |
 | 沒改的 | ORIENT 0x23 = 0（水平）、LEDOFF 0x1B = 0 |
 
-序號 WT4100212909，韌體 0x4708。
-
 ## 實測
 
-靜止（20 s，`/dev/six_leg/imu`）：
+一顆模組（韌體 0x4708，2026-11-27），上面的設定。靜止（20 s）：
 - 每 5.01 ms 收到一組 4 個封包（44 bytes，一次 USB 讀取），99% 在 4.77–5.21 ms，最長 6.52 ms。一組在線上要 1.91 ms。
 - 加速度雜訊 std 約 0.006 m/s²（1 LSB = 4.79 mm/s²），|g| 9.819。
 - 四元數長度 1.0000。
@@ -84,13 +82,13 @@ ros2 control set_hardware_component_state imu active
 - z 軸接近 0 的小角速度（約 0.1 °/s 以下）常輸出成 0，所以靜止時 yaw 不漂。
 - 慢轉不會被吃掉：轉 90°（14 s）再用 31 s 慢慢轉回（平均 2.8 °/s），z 積分 −88.05° 與 +87.38°，全部加起來 +0.09°，模組的 yaw 輸出前後差 0.03°。
 
-驅動（`ros2 launch six_leg_bringup bringup.launch.py joints:=none`，只有 IMU）：
-- configure 讀到 230400 baud、200 Hz（量到 202）、六軸；`/imu` 99.99 Hz。
-- 驅動開著時 `cmp10a.py` 打不開序列埠，會提示上面的指令；unconfigured 之後可以用，回到 active 後 `/imu` 恢復 100 Hz。
-- 拔掉再插回（2026-11-27）：0.11 s 沒資料就改發 NaN，接著發現序列埠斷了；插回後約 2 s 自己重新接上，`/imu` 恢復 100 Hz。元件一直是 active，沒有被 controller_manager 停掉。插回後 yaw 從 0 開始（六軸每次上電歸零）。斷電再上電後，模組的設定（230400 baud、200 Hz、六軸、188 Hz）都還在。
+驅動（只有這顆 IMU 的 ros2_control，controller 100 Hz）：
+- configure 讀到 230400 baud、200 Hz（量到 202）、六軸；`imu_sensor_broadcaster` 的 topic 99.99 Hz。
+- 驅動開著時 `cmp10a.py` 打不開序列埠，會提示上面的指令；unconfigured 之後可以用，回到 active 後恢復 100 Hz。
+- 拔掉再插回：0.11 s 沒資料就改發 NaN，接著發現序列埠斷了；插回後約 2 s 自己重新接上，恢復 100 Hz。元件一直是 active，沒有被 controller_manager 停掉。插回後 yaw 從 0 開始（六軸每次上電歸零）。斷電再上電後，模組的設定（230400 baud、200 Hz、六軸、188 Hz）都還在。
 
-## 要做的
+## 注意
 
-- 裝上機身後做加速度計水平校正（換成六軸後官方要求重做），並照裝法設 `imu_axes`（bringup 的參數）。
-- 磁力計靠近馬達，不用來判斷方向。
-- 翻面：左右軸與上下軸變號，由功能層的翻面對應處理（ARCHITECTURE.md 9）。
+- 換成六軸後，官方要求重做加速度計水平校正：裝好之後在視窗裡做。
+- 磁力計靠近馬達時不可靠，所以用六軸（AXIS6 = 1）。
+- 裝法不是正立時，用 `axes` 參數。

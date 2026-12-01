@@ -26,7 +26,7 @@ namespace cmp10a_imu_hardware
  * linear_acceleration as specific force in m/s^2 (z about +9.81 standing upright and still).
  *
  * <hardware> params:
- *   port            the IMU's serial port, e.g. /dev/six_leg/imu (required)
+ *   port            the IMU's serial port, e.g. /dev/ttyUSB0 (required)
  *   baud            230400; the module's setting (tools/cmp10a_ui.py changes it)
  *   state_timeout   seconds without a complete set before the values become NaN (0.1): a consumer
  *                   treats NaN as no IMU, never as a robot standing still

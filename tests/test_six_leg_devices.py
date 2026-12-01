@@ -132,6 +132,35 @@ def test_mega():
     assert d.GPS == ['gps_up', 'gps_down'] and len(d.IRS) == 6
 
 
+def test_the_megas_parameters_name_what_the_devices_table_names():
+    """config/mega_hub.yaml (what is wired to the Mega) and six_leg_devices.py's GPS and IRS, which
+    state_monitor and the URDF use, name the same topics."""
+    yaml = pytest.importorskip('yaml')
+    path = os.path.join(os.path.dirname(__file__), '..', 'robot_image', 'six_leg_bringup', 'config', 'mega_hub.yaml')
+    with open(path) as f:
+        params = yaml.safe_load(f)['/**']['ros__parameters']
+    gps = [n for n in params['devices'] if params[n]['plugin'] == 'ublox_max_m10s/hub_gps.py']
+    irs = [n for n in params['devices'] if params[n]['plugin'] == 'gp2y0a02_ir/hub_ir.py']
+    assert gps == d.GPS and len(irs) == 1 and params[irs[0]]['names'] == d.IRS
+    ir = params[irs[0]]
+    assert len(ir['analog']) == len(ir['scale']) == len(ir['exponent']) == len(d.IRS)
+    assert sorted(params[n]['uart'] for n in gps) == [1, 2]
+
+
+def test_ir_ui_writes_this_robots_calibration(tmp_path):
+    """gp2y0a02_ir's ir_cal.py (what ir_ui.py --config writes with) reads and changes config/mega_hub.yaml."""
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'robot_image', 'hardware', 'sensors',
+                                    'gp2y0a02_ir', 'tools'))
+    import ir_cal
+    path = os.path.join(os.path.dirname(__file__), '..', 'robot_image', 'six_leg_bringup', 'config', 'mega_hub.yaml')
+    copy = tmp_path / 'mega_hub.yaml'
+    copy.write_text(open(path).read())
+    scales, exponents = ir_cal.read_config(path)
+    assert len(scales) == len(exponents) == len(d.IRS)
+    ir_cal.write_config(str(copy), 2, 0.5, 1.2)
+    assert ir_cal.read_config(str(copy)) == (scales[:2] + [0.5] + scales[3:], exponents[:2] + [1.2] + exponents[3:])
+
+
 def test_load_cameras(tmp_path):
     f = tmp_path / 'cameras.yaml'
     f.write_text('# comment\ncamera_front:\n  serial_no: "123"   # note\n  asic_serial: \'456\'\ncamera_back:\n'

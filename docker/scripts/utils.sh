@@ -24,6 +24,13 @@ compose() {
     $DOCKER_COMPOSE_COMMAND --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"
 }
 
+# This robot's names for its USB serial devices, /dev/six_leg/<name>: the hardware's usb_names.py with
+# each machine's record in docker/usb_names (`robot.sh usb_names` with no command: its menu).
+usb_names() {
+    python3 "$REPO_ROOT/robot_image/hardware/udev/usb_names.py" --dir six_leg \
+        --records "$REPO_ROOT/docker/usb_names" "$@"
+}
+
 # Stops this file's services. Not with --timeout 0: the robot needs its SIGINT shutdown
 # (stop_grace_period) to disable the motors. Killed early, DM motors with TIMEOUT 0 stay
 # enabled and keep running their last command.
@@ -157,6 +164,11 @@ main() {
             cleanup
             ;;
 
+        usb_names)
+            usb_names "$@"
+            exit $?
+            ;;
+
         devices)
             # The stack runs: `devices` (device_tui) in it, as typed in the stack's own shell.
             # Not running: the devices the real robot's stack would use on this machine.
@@ -170,7 +182,7 @@ main() {
                     --joints "$(setting JOINTS all)" --devices "$(setting DEVICES auto)" \
                     --launch-args "$(setting LAUNCH_ARGS '')"
                 echo
-                python3 "$REPO_ROOT/robot_image/hardware/udev/usb_names.py" list
+                usb_names list
                 echo
                 echo "The stack isn't running. Once it is, type devices in its shell ($(basename "$0"))" \
                      "to start, stop or release each device."

@@ -1,0 +1,27 @@
+# This robot's Arduino Mega (boards/mega_hub's mega_hub_node.py): what is wired to it. bringup.launch.py
+# adds the port and names the node arduino_mega. The names must be six_leg_devices.py's GPS and IRS.
+/**:
+  ros__parameters:
+    devices: [gps_up, gps_down, ir]
+    analog_sample_ms: 5
+    analog_period_ms: 10          # Range at 100 Hz
+    gps_up:                       # /gps_up/fix, frame gps_up
+      plugin: ublox_max_m10s/hub_gps.py
+      uart: 2                     # Serial2: its T on RX2 (D17), its R on TX2 (D16) through the divider
+      baud: 38400
+    gps_down:                     # /gps_down/fix, frame gps_down
+      plugin: ublox_max_m10s/hub_gps.py
+      uart: 1                     # Serial1: RX1 (D19), TX1 (D18)
+      baud: 38400
+    ir:                           # /ir_<limb>/range, frame ir_<limb>; voltages on /arduino_mega/ir/voltages
+      plugin: gp2y0a02_ir/hub_ir.py
+      analog: [0, 1, 2, 3, 4, 5]
+      names: [ir_lf, ir_lr, ir_rf, ir_rr, ir_arm_l, ir_arm_r]
+      # d = scale * V^-exponent (m), A0-A5; gp2y0a02_ir's tools/ir_ui.py --config <this file> writes them.
+      # Until each is calibrated: the data sheet's typical curve (20 cm at 2.5 V, 150 cm at about 0.45 V);
+      # one sensor measured 2.4 V at 20 cm and 1.3 V at 50 cm (it gives 22 and 44 cm).
+      scale: [0.6037, 0.6037, 0.6037, 0.6037, 0.6037, 0.6037]
+      exponent: [1.16, 1.16, 1.16, 1.16, 1.16, 1.16]
+      min_range: 0.2              # m: the data sheet's range, 20-150 cm
+      max_range: 1.5
+      field_of_view: 0.1          # rad: a narrow beam (the data sheet gives no angle)

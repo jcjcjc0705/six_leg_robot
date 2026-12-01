@@ -3,16 +3,17 @@
 """T-mini Plus LiDAR console: a PyQt6 window for tmini.py, laid out like cmp10a_imu_hardware's cmp10a_ui.py.
 
     python3 tmini_ui.py                                  # English (default)
-    python3 tmini_ui.py --lang zh --port /dev/six_leg/lidar_up    # 繁體中文, connect at start
+    python3 tmini_ui.py --lang zh --port /dev/ttyUSB0       # 繁體中文, connect at start
+    python3 tmini_ui.py --config my_robot/lidar_back.yaml --flipped     # its own settings file; upside down
 
 The LiDAR's info and health, the live scan (top view, in the angles the ROS driver publishes or the
 LiDAR's own), its statistics, the scan frequency (read, set), restart, and two calibrations: which
-way the LiDAR faces on the robot (the urdf's lidar_<name>_rpy), and the angles the guard's pillars
-block (ignore_array). The frequency and ignore_array go into config/lidar_<name>.yaml (from the repo
-only); the image has to be rebuilt to use them.
+way the LiDAR faces on the robot (its rpy in the URDF; --flipped or the box: mounted upside down), and
+the angles that parts of the robot block (ignore_array). The frequency and ignore_array go into a
+settings file (--config, or Choose; config/tmini_plus.yaml by default), which a driver reads when it
+starts.
 
-The port is opened exclusively: with the stack running, first, in its shell, `devices`, select the
-LiDAR, r; afterwards a takes it back.
+The port is opened exclusively: while a driver that locks it has it, this can't open it.
 """
 
 from __future__ import annotations
@@ -41,14 +42,16 @@ except ImportError as exc:  # pragma: no cover
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tmini import (  # noqa: E402
-    FLAG_GLASS, FLAG_SUN, FREQ_MAX, FREQ_MIN, HEALTH, LIDAR_NAMES, RANGE_MAX, Tmini, Turn,
-    blocked_ranges, circular_mean, config_path, find_ports, ignore_string, lidar_name, mount_rpy,
+    CONFIG, FLAG_GLASS, FLAG_SUN, FREQ_MAX, FREQ_MIN, HEALTH, RANGE_MAX, Tmini, Turn,
+    blocked_ranges, circular_mean, find_ports, ignore_string, mount_rpy, port_name,
     nearest, parse_ignore, raw_angle, read_config, ros_angle, turn_check, write_config,
 )
 
 MONO = QFont("monospace")
 EN, ZH = 0, 1
 LANG = EN
+FLIPPED = False             # --flipped: the box's start
+CONFIG_FILE = CONFIG        # --config: the settings file at the start
 
 STRINGS: Dict[str, tuple] = {
     "app_title": ("T-mini Plus LiDAR Console", "T-mini Plus LiDAR 控制台"),
@@ -59,7 +62,7 @@ STRINGS: Dict[str, tuple] = {
     "lang_btn": ("中文", "English"),
     "not_connected": ("not connected", "未連線"),
     "connected": ("{port} · {name}", "{port} · {name}"),
-    "unnamed": ("not a /dev/six_leg name", "不是 /dev/six_leg 的名稱"),
+    "unnamed": ("no udev name", "沒有 udev 名稱"),
     # left
     "grp_dev": ("Device", "裝置"),
     "d_model": ("Model", "型號"), "d_fw": ("Firmware", "韌體"), "d_hw": ("Hardware", "硬體版本"),
@@ -96,9 +99,9 @@ STRINGS: Dict[str, tuple] = {
     "v_hover": ("{a:+.1f}° (ROS) / {r:.1f}° (LiDAR) · {d:.3f} m · intensity {q}",
                 "ROS {a:+.1f}° / LiDAR {r:.1f}° · {d:.3f} m · 強度 {q}"),
     "v_cursor": ("cursor {a:+.1f}° (ROS) · {d:.2f} m", "游標 ROS {a:+.1f}° · {d:.2f} m"),
-    "v_note": ("Counter-clockwise from x, as /lidar_*/scan has it; the scan is drawn as seen from above "
+    "v_note": ("Counter-clockwise from x, as the driver's scan has it; the scan is drawn as seen from above "
                "the LiDAR. Hover over a point for its angle and distance.",
-               "角度從 x 逆時針算，跟 /lidar_*/scan 一樣；畫的是從 LiDAR 上方往下看。滑鼠移到點上看它的角度和距離。"),
+               "角度從 x 逆時針算，跟驅動的 scan 一樣；畫的是從 LiDAR 上方往下看。滑鼠移到點上看它的角度和距離。"),
     # settings
     "grp_freq": ("Scan frequency", "掃描頻率"),
     "f_now": ("On the LiDAR", "LiDAR 目前"),
@@ -106,49 +109,48 @@ STRINGS: Dict[str, tuple] = {
     "f_read": ("Read", "讀取"),
     "f_set": ("Set on the LiDAR", "設定到 LiDAR"),
     "f_note": ("6-12 Hz. Slower gives more points a turn (4000 points/s: 10 Hz about 400, 0.9°; 6 Hz about 670, "
-               "0.54°). The LiDAR keeps it after a restart, but the stack's driver sets the config file's "
-               "value at every start: to keep it on the robot, write it to the config file below.",
+               "0.54°). The LiDAR keeps it after a restart, but the driver sets the settings file's "
+               "value at every start: to keep it, write it to the settings file below.",
                "6–12 Hz。越慢每圈點越多（每秒 4000 點：10 Hz 約 400 點、0.9°；6 Hz 約 670 點、0.54°）。"
-               "LiDAR 重新啟動後還是這個值，但 stack 的驅動每次啟動都會設成設定檔的值：要在機器人上用，"
-               "寫進下面的設定檔。"),
-    "grp_cfg": ("Config file (the robot stack's settings for this LiDAR)", "設定檔（stack 給這顆 LiDAR 的設定）"),
-    "c_which": ("This LiDAR is", "這顆是"),
+               "LiDAR 重新啟動後還是這個值，但驅動每次啟動都會設成設定檔的值：要留著，寫進下面的設定檔。"),
+    "grp_cfg": ("Settings file (the driver's settings for this LiDAR)", "設定檔（驅動給這顆 LiDAR 的設定）"),
     "c_file": ("File", "檔案"),
+    "c_choose": ("Choose…", "選擇…"),
     "c_values": ("In the file", "檔案裡"),
     "c_freq": ("Write the frequency", "寫入頻率"),
     "c_reload": ("Re-read", "重新讀取"),
-    "c_note": ("After writing: docker/scripts/robot.sh build, then restart the stack (down, up).",
-               "寫入後：docker/scripts/robot.sh build，再重開 stack（down、up）才會用到。"),
-    "c_missing": ("{p} not found: run this from the repo to write the config", "找不到 {p}：要從 repo 執行才能寫設定檔"),
+    "c_note": ("A driver reads the file when it starts (from an image: once the image is built again).",
+               "驅動啟動時才會讀這個檔案（在 image 裡跑的：要重建 image）。"),
+    "c_missing": ("{p} not found", "找不到 {p}"),
     "grp_misc": ("LiDAR", "LiDAR"),
     "restart": ("Restart the LiDAR", "重新啟動 LiDAR"),
     "reread": ("Read info and health", "讀取資訊和狀態"),
     # calibration: direction
-    "grp_dir": ("Which way it faces (urdf lidar_<name>_rpy)", "朝哪個方向（urdf 的 lidar_<name>_rpy）"),
+    "grp_dir": ("Which way it faces (its rpy in the URDF)", "朝哪個方向（URDF 裡它的 rpy）"),
+    "dir_flipped": ("Mounted upside down", "倒裝"),
     "dir_hint": ("Put a narrow object (a bottle, a table leg) closer to the LiDAR than anything else, "
                  "1: straight ahead of the robot, press Front; 2: to the robot's left, press Left. Front "
                  "gives the yaw, Left checks the turning direction (+90° upright, −90° turned over). "
-                 "Echoes closer than the minimum (the cable, the guard) are skipped.",
+                 "Echoes closer than the minimum (its cable, a guard) are skipped.",
                  "放一個細的東西（瓶子、桌腳），比其他東西都靠近 LiDAR。1：放在機身正前方，按「前方」；"
                  "2：放在機身左邊，按「左邊」。前方算出 yaw，左邊檢查轉向（正放 +90°，倒放 −90°）。"
-                 "比最小距離更近的回波（線、保護棚）不算。"),
+                 "比最小距離更近的回波（線、保護罩）不算。"),
     "dir_min": ("Skip echoes closer than", "忽略比這更近的"),
     "dir_front": ("Front", "前方"),
     "dir_left": ("Left", "左邊"),
     "dir_none": ("—", "—"),
     "dir_got": ("{a:+.1f}° (ROS), {d:.2f} m, {n} turns", "ROS {a:+.1f}°，{d:.2f} m，{n} 圈"),
-    "dir_rpy": ("urdf/six_leg.urdf.xacro: lidar_{n}_rpy default \"{rpy}\"",
-                "urdf/six_leg.urdf.xacro：lidar_{n}_rpy 的 default 改成 \"{rpy}\""),
+    "dir_rpy": ("URDF: the LiDAR's rpy \"{rpy}\"", "URDF：LiDAR 的 rpy 改成 \"{rpy}\""),
     "dir_ok": ("turning direction OK: {d:+.0f}° (expected {e:+.0f}°)", "轉向正確：{d:+.0f}°（應該是 {e:+.0f}°）"),
     "dir_bad": ("turning direction WRONG: {d:+.0f}°, expected {e:+.0f}° (mirrored scan, or mounted the other way up)",
                 "轉向不對：{d:+.0f}°，應該是 {e:+.0f}°（掃描被鏡像，或裝反了）"),
     # calibration: blocked
     "grp_blk": ("Blocked angles (ignore_array)", "遮住的角度（ignore_array）"),
-    "blk_hint": ("With the LiDAR in its guard and nothing else close, measure: angles where an echo closer "
+    "blk_hint": ("With the LiDAR mounted and nothing else close, measure: angles where an echo closer "
                  "than the distance comes in most turns are the pillars. The driver drops those angles "
                  "(range 0) once they are in the config file.",
-                 "LiDAR 裝在保護棚裡、旁邊沒有別的東西時量測：大部分圈都有比這個距離更近的回波的角度，"
-                 "就是柱子。寫進設定檔後，驅動會把這些角度的距離設成 0。"),
+                 "LiDAR 裝好、旁邊沒有別的東西時量測：大部分圈都有比這個距離更近的回波的角度，"
+                 "就是被機身擋住的地方。寫進設定檔後，驅動會把這些角度的距離設成 0。"),
     "blk_near": ("Closer than", "比這更近"),
     "blk_share": ("in at least", "至少佔"),
     "blk_margin": ("widen each side by", "每邊加寬"),
@@ -160,8 +162,8 @@ STRINGS: Dict[str, tuple] = {
     "blk_none": ("nothing blocked", "沒有被遮住的角度"),
     # dialogs, log
     "confirm": ("Confirm", "確認"),
-    "q_write": ("Write to {p}:\n{c}\n\nRebuild the image and restart the stack to use it.",
-                "寫進 {p}：\n{c}\n\n要重建 image、重開 stack 才會用到。"),
+    "q_write": ("Write to {p}:\n{c}\n\nA driver uses it from its next start.",
+                "寫進 {p}：\n{c}\n\n驅動下次啟動時才會用到。"),
     "q_restart": ("Restart the LiDAR? It stops scanning and comes back in about 2 s.",
                   "重新啟動 LiDAR？它會停止掃描，約 2 秒後回來。"),
     "log_ready": ("ready", "就緒"),
@@ -169,9 +171,8 @@ STRINGS: Dict[str, tuple] = {
     "log_connected": ("connected: {m}, firmware {f}, serial {s}", "已連線：{m}，韌體 {f}，序號 {s}"),
     "log_error": ("error: {e}", "錯誤：{e}"),
     "log_busy": ("busy, try again in a moment", "忙碌中，稍後再試"),
-    "log_port_busy": ("{p} is in use: the robot stack holds it. In the stack's shell: devices, select the LiDAR, "
-                      "r (a takes it back afterwards).",
-                      "{p} 被佔用：robot stack 鎖著它。在 stack 的 shell 打 devices，選這顆 LiDAR，按 r（用完按 a 接回來）。"),
+    "log_port_busy": ("{p} is in use: another program holds it (a driver?): let it go first.",
+                      "{p} 被佔用：別的程式鎖著它（驅動？），先讓它放開。"),
     "log_lost": ("connection lost: {e}", "連線中斷：{e}"),
     "log_freq": ("scan frequency on the LiDAR: {f:.2f} Hz", "LiDAR 的掃描頻率：{f:.2f} Hz"),
     "log_started": ("scanning (the motor takes about 2 s to reach speed)", "開始掃描（馬達約 2 秒到轉速）"),
@@ -343,6 +344,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
+        self.config = CONFIG_FILE
         self.resize(1320, 900)
         self.lidar = Tmini()
         self._info = None                       # (DeviceInfo, health) last read
@@ -573,12 +575,11 @@ class MainWindow(QMainWindow):
         box.addWidget(g)
 
         g, form = self.group("grp_cfg", QFormLayout)
-        self.which_box = QComboBox()
-        self.which_box.addItems(LIDAR_NAMES)
-        self.which_box.currentIndexChanged.connect(lambda _i: self.load_config())
-        form.addRow(self.label("c_which"), self.which_box)
         self.lbl_cfg_path = self.value()
-        form.addRow(self.label("c_file"), self.lbl_cfg_path)
+        row = QHBoxLayout()
+        row.addWidget(self.lbl_cfg_path, 1)
+        row.addWidget(self.button("c_choose", self.choose_config))
+        form.addRow(self.label("c_file"), row)
         self.lbl_cfg_values = self.value()
         form.addRow(self.label("c_values"), self.lbl_cfg_values)
         row = QHBoxLayout()
@@ -611,6 +612,11 @@ class MainWindow(QMainWindow):
         self.dir_min.setSuffix(" m")
         self.dir_min.valueChanged.connect(lambda v: setattr(self.view, "min_near", v))
         grid.addWidget(self.dir_min, 1, 1)
+        self.chk_flipped = QCheckBox()
+        self.chk_flipped.setChecked(FLIPPED)
+        self.t(self.chk_flipped.setText, "dir_flipped")
+        self.chk_flipped.toggled.connect(lambda _on: self.update_direction())
+        grid.addWidget(self.chk_flipped, 1, 2)
         self.lbl_dir: Dict[str, QLabel] = {}
         for r, key in ((2, "front"), (3, "left")):
             grid.addWidget(self.button(f"dir_{key}", lambda _c=False, k=key: self.record_direction(k)), r, 0)
@@ -725,9 +731,6 @@ class MainWindow(QMainWindow):
         self._show_frequency(freq)
         self.log(tr("log_connected", m=info.model_name, f=info.firmware, s=info.serial))
         self.log(tr("log_started"))
-        name = lidar_name(self.lidar.port)
-        if name:
-            self.which_box.setCurrentText(name)
         self.update_conn()
 
     def _show_info(self, info, health):
@@ -744,7 +747,7 @@ class MainWindow(QMainWindow):
         self.btn_connect.setText(tr("disconnect") if self.lidar.is_open else tr("connect"))
         if self.lidar.is_open:
             self.lbl_conn.setText(tr("connected", port=self.lidar.port,
-                                     name=lidar_name(self.lidar.port) or tr("unnamed")))
+                                     name=port_name(self.lidar.port) or tr("unnamed")))
         else:
             self.lbl_conn.setText(tr("not_connected"))
 
@@ -782,7 +785,7 @@ class MainWindow(QMainWindow):
                                               "JSON (*.json)")
         if not path:
             return
-        data = {"port": self.lidar.port, "lidar": lidar_name(self.lidar.port), "saved": time.time(),
+        data = {"port": self.lidar.port, "lidar": port_name(self.lidar.port), "saved": time.time(),
                 "angles": "raw: the LiDAR's own, deg; ros = 180 - raw", "turns": [
                     {"t": t.t, "freq": t.freq, "raw_deg": [round(a, 3) for a in t.angles],
                      "dist_m": t.dists, "intensity": t.intens, "flag": t.flags} for t in turns]}
@@ -826,7 +829,15 @@ class MainWindow(QMainWindow):
             self.run_async(self.lidar.set_frequency, self.freq_spin.value(), on_done=self._show_frequency)
 
     def config_file(self) -> str:
-        return config_path(self.which_box.currentText())
+        return self.config
+
+    def choose_config(self):
+        path, _ = QFileDialog.getOpenFileName(self, tr("c_choose"), os.path.dirname(self.config),
+                                              "YAML (*.yaml *.yml)")
+        if path:
+            self.config = path
+            self.ignore_edit.clear()
+            self.load_config()
 
     def load_config(self):
         path = self.config_file()
@@ -886,15 +897,15 @@ class MainWindow(QMainWindow):
         self.update_direction()
 
     def update_direction(self):
-        name = self.which_box.currentText()
+        flipped = self.chk_flipped.isChecked()
         front, left = self._dir["front"], self._dir["left"]
         for key in ("front", "left"):
             if self._dir[key] is None:
                 self.lbl_dir[key].setText(tr("dir_none"))
-        self.lbl_rpy.setText(tr("dir_rpy", n=name.split("_")[1], rpy=mount_rpy(name, front))
+        self.lbl_rpy.setText(tr("dir_rpy", rpy=mount_rpy(flipped, front))
                              if front is not None else "")
         if front is not None and left is not None:
-            diff, expected, ok = turn_check(name, front, left)
+            diff, expected, ok = turn_check(flipped, front, left)
             self.lbl_turn.setText(tr("dir_ok" if ok else "dir_bad", d=diff, e=expected))
             self.lbl_turn.setStyleSheet("color:#2f9e44;" if ok else "color:#e03131;")
         else:
@@ -981,9 +992,13 @@ def main():
     global LANG
     ap = argparse.ArgumentParser(description="T-mini Plus LiDAR console")
     ap.add_argument("--lang", choices=["en", "zh"], default="en", help="startup language (default: en)")
-    ap.add_argument("--port", default="", help="connect to this port at start (e.g. /dev/six_leg/lidar_up)")
+    ap.add_argument("--port", default="", help="connect to this port at start (e.g. /dev/ttyUSB0)")
+    ap.add_argument("--config", default=CONFIG, help=f"the settings file to write (default {CONFIG})")
+    ap.add_argument("--flipped", action="store_true", help="the LiDAR is mounted upside down")
     args, qt_args = ap.parse_known_args()
+    global FLIPPED, CONFIG_FILE
     LANG = ZH if args.lang == "zh" else EN
+    FLIPPED, CONFIG_FILE = args.flipped, os.path.abspath(args.config)
 
     app = QApplication([sys.argv[0]] + qt_args)
     window = MainWindow()

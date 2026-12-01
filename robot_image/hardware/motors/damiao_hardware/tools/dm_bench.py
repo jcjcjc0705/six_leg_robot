@@ -586,7 +586,7 @@ def _plot(path, test, meta, ts, q, dq, tau, plan, starts, J):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--port', help='the CAN adapter, e.g. /dev/six_leg/can_lf')
+    ap.add_argument('--port', help='the CAN adapter, e.g. /dev/serial/by-id/usb-HDSC_CDC_Device_...-if00')
     sub = ap.add_subparsers(dest='test', required=True)
     for name in PLANS:
         s = sub.add_parser(name)

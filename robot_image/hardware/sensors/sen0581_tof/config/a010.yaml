@@ -1,4 +1,4 @@
-# SEN0581 (MaixSense-A010) for a010_node.py, every ToF. six_leg_bringup sets port and frame_id per ToF.
+# SEN0581 (MaixSense-A010) for a010_node.py, every ToF. port and frame_id come from whoever starts each one.
 /**:
   ros__parameters:
     binn: 1               # 100x100 (2: 50x50, 4: 25x25)

@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """給 CP210x USB 轉序列晶片換一個序號，讓同款的轉接板可以用序號分辨（usb_names.py），插哪個孔都行。
 
-    cd ~/Desktop/screamlab/six_leg_robot
-    python3 robot_image/hardware/udev/cp210x_serial.py                          互動選單：選一個、輸入新序號
-    python3 robot_image/hardware/udev/cp210x_serial.py list                     列出插著的 CP210x
-    python3 robot_image/hardware/udev/cp210x_serial.py set /dev/ttyUSB0 LIDAR-T  寫入新序號（會要 sudo）
+    python3 cp210x_serial.py                          互動選單：選一個、輸入新序號
+    python3 cp210x_serial.py list                     列出插著的 CP210x
+    python3 cp210x_serial.py set /dev/ttyUSB0 LIDAR-T  寫入新序號（會要 sudo）
 
 usb_names.py 的選單也能進來（9），取名時選到序號重複的 CP210x 也會問要不要先換。
 
-便宜的 CP2102 轉接板序號常常都是 0001（IMU 和 LiDAR 的轉接板都是），usb_names.py 只能改用 USB 孔分辨，
+便宜的 CP2102 轉接板序號常常都是 0001（常見的 IMU、LiDAR 轉接板就是），usb_names.py 只能改用 USB 孔分辨，
 換孔就要重新命名。序號存在晶片自己的設定記憶體，寫一次就會一直留著。
 
 只改序號：VID、PID、產品名稱都不動，所以 Linux 的 cp210x 驅動照樣認得，IMU、LiDAR 本身也不受影響。

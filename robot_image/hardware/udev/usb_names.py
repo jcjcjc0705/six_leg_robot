@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
-"""機器人 USB 序列裝置的固定名稱：/dev/six_leg/<名稱>（udev 的 symlink）。
+"""USB 序列裝置的固定名稱：/dev/<資料夾>/<名稱>（udev 的 symlink）。
 
-    cd ~/Desktop/screamlab/six_leg_robot
-    python3 robot_image/hardware/udev/usb_names.py                         不帶參數：互動選單（下面的功能都在裡面）
-    python3 robot_image/hardware/udev/usb_names.py scan                    列出現在插著的 USB 序列裝置
-    python3 robot_image/hardware/udev/usb_names.py add /dev/ttyUSB0 imu    取名，接著安裝規則（會要 sudo）
-                                                   [--by serial|port]      指定怎麼分辨（預設自動選）
-    python3 robot_image/hardware/udev/usb_names.py list                    這台電腦的名稱，逐一檢查
-    python3 robot_image/hardware/udev/usb_names.py remove imu              刪掉一個名稱，接著安裝規則
-    python3 robot_image/hardware/udev/usb_names.py install                 照紀錄寫入 /etc/udev 的規則並套用
-    python3 robot_image/hardware/udev/usb_names.py rules                   只印出規則，不安裝
+    python3 usb_names.py [--dir 資料夾] [--records 紀錄的資料夾]         不帶指令：互動選單（下面的功能都在裡面）
+    python3 usb_names.py ... scan                    列出現在插著的 USB 序列裝置
+    python3 usb_names.py ... add /dev/ttyUSB0 imu    取名，接著安裝規則（會要 sudo）
+                             [--by serial|port]      指定怎麼分辨（預設自動選）
+    python3 usb_names.py ... list                    這台電腦的名稱，逐一檢查
+    python3 usb_names.py ... remove imu              刪掉一個名稱，接著安裝規則
+    python3 usb_names.py ... install                 照紀錄寫入 /etc/udev 的規則並套用
+    python3 usb_names.py ... rules                   只印出規則，不安裝
+
+--dir：名稱放在 /dev 底下哪個資料夾（預設 usb_names，也就是 /dev/usb_names/<名稱>），通常取機器人的名字。
+--records：每台電腦的紀錄 <主機名稱>.json 放在哪個資料夾（預設 ~/.config/usb_names）；放進機器人的 repo
+就能跟著 git 走。兩個都要每次給一樣的：選單裡設定的捷徑指令會記住它們。
 
 第一次使用（以 IMU 為例）：
     1. scan 找到 IMU 是哪一個，例如 /dev/ttyUSB0。
     2. add /dev/ttyUSB0 imu，輸入 sudo 密碼。
-    3. 看到 /dev/six_leg/imu -> ttyUSB0 就完成。拔掉再插回去，list 確認名稱還在。
+    3. 看到 /dev/usb_names/imu -> ttyUSB0 就完成。拔掉再插回去，list 確認名稱還在。
 
 為什麼要取名：Linux 照插入的順序編 ttyUSB*、ttyACM*，所以 ttyUSB0 可能換成別的裝置。udev 規則
 會另外建一個跟著裝置走的名稱。
@@ -29,10 +32,10 @@
   CP210x（CP2101–CP2104）可以換一個自己的序號：選單 9（cp210x_serial.py），取名時選到序號重複的
   CP210x 也會問要不要先換；換了就能用序號認。
 
-每台電腦各自取名，紀錄在 robot_image/hardware/udev/<主機名稱>.json（進 git）：用 USB 孔認的名稱跟那台電腦的接法
-有關，機器人（AIPC）和桌機各自命名插在自己身上的裝置。add、remove、install 會照這份紀錄寫
-/etc/udev/rules.d/99-six-leg.rules（要 sudo）並重新載入 udev。機器人的 container 掛著 /dev，
-所以看得到這些名稱。這個資料夾是主機用的工具，不是 ROS 套件（沒有 package.xml，colcon 會略過）。
+每台電腦各自取名，紀錄在 <紀錄的資料夾>/<主機名稱>.json：用 USB 孔認的名稱跟那台電腦的接法有關，
+每台電腦各自命名插在自己身上的裝置。add、remove、install 會照這份紀錄寫
+/etc/udev/rules.d/99-<資料夾>.rules（_ 換成 -，要 sudo）並重新載入 udev。container 掛著 /dev 時，
+裡面也看得到這些名稱。這個資料夾是主機用的工具，不是 ROS 套件（沒有 package.xml，colcon 會略過）。
 只用 Python 標準函式庫。用自己的帳號執行，不要加 sudo：只有安裝規則那一步
 它會自己要 sudo。
 """
@@ -49,16 +52,31 @@ import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-LINK_DIR = 'six_leg'                                  # /dev/six_leg/<name>
-RULES_PATH = '/etc/udev/rules.d/99-six-leg.rules'
 NAME_RE = re.compile(r'^[a-z0-9][a-z0-9_]{0,31}$')
 TTY_RE = re.compile(r'^tty(USB|ACM)\d+$')
 SERIAL_RE = re.compile(r'^(?=.{1,126}$)[A-Za-z0-9._:+-]+( [A-Za-z0-9._:+-]+)*$')   # safe inside a udev rule's quotes
 METHODS = ('serial', 'port')
+DIR_RE = re.compile(r'^[a-z][a-z0-9_]{0,31}$')
+DEFAULT_DIR, DEFAULT_RECORDS = 'usb_names', os.path.expanduser('~/.config/usb_names')
+BASHRC = os.path.expanduser('~/.bashrc')
+
+
+def configure(link_dir=DEFAULT_DIR, records=DEFAULT_RECORDS):
+    """Where the names go (/dev/<link_dir>/<name>, its rules file, its alias block) and where the records are."""
+    global LINK_DIR, RECORDS, RULES_PATH, ALIAS_BEGIN, ALIAS_END, ALIAS_RE
+    if not DIR_RE.match(link_dir):
+        raise UserError(f'--dir {link_dir!r}：小寫英文開頭，只能用小寫英文、數字和 _')
+    LINK_DIR, RECORDS = link_dir, os.path.abspath(os.path.expanduser(records))
+    RULES_PATH = f'/etc/udev/rules.d/99-{link_dir.replace("_", "-")}.rules'
+    ALIAS_BEGIN, ALIAS_END = f'# >>> {link_dir} usb_names >>>', f'# <<< {link_dir} usb_names <<<'
+    ALIAS_RE = re.compile(r'\n*' + re.escape(ALIAS_BEGIN) + r'.*?' + re.escape(ALIAS_END) + r'\n?', re.S)
 
 
 class UserError(Exception):
     pass
+
+
+configure()
 
 
 # ------------------------------------------------------------------------------- devices --
@@ -133,7 +151,7 @@ def choose(device, plugged, by=None):
 
 # ----------------------------------------------------------------------- records, rules --
 def records_path(host=None):
-    return os.path.join(HERE, f'{host or socket.gethostname()}.json')
+    return os.path.join(RECORDS, f'{host or socket.gethostname()}.json')
 
 
 def load(path):
@@ -150,8 +168,9 @@ def load(path):
 
 def save(path, names):
     data = {'host': os.path.splitext(os.path.basename(path))[0],
-            'note': 'written by usb_names.py in this folder; /dev/six_leg/<name> on this machine',
+            'note': f'written by usb_names.py; /dev/{LINK_DIR}/<name> on this machine',
             'names': dict(sorted(names.items()))}
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + '.tmp'
     with open(tmp, 'w') as f:
         json.dump(data, f, indent=2)
@@ -173,7 +192,7 @@ def rule(name, r):
 
 
 def rules_text(names, source):
-    lines = [f'# /dev/{LINK_DIR}/<name> for the six_leg robot\'s USB serial devices.',
+    lines = [f'# /dev/{LINK_DIR}/<name> for USB serial devices.',
              f'# Written by {os.path.abspath(__file__)} from {source}; edit that file with the tool, not this.']
     for name, r in sorted(names.items()):
         what = f'serial {r["serial"]}' if r['by'] == 'serial' else f'USB port {r["port"]}'
@@ -304,9 +323,6 @@ def remove_rules():
 
 
 # ------------------------------------------------------------------------- shortcut --
-BASHRC = os.path.expanduser('~/.bashrc')
-ALIAS_BEGIN, ALIAS_END = '# >>> six_leg usb_names >>>', '# <<< six_leg usb_names <<<'
-ALIAS_RE = re.compile(r'\n*' + re.escape(ALIAS_BEGIN) + r'.*?' + re.escape(ALIAS_END) + r'\n?', re.S)
 ALIAS_NAME_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_-]{0,31}$')
 
 
@@ -324,7 +340,8 @@ def set_alias(name):
         raise UserError(f'{name!r}：只能用英文、數字、_ 和 -')
     text = open(BASHRC).read() if os.path.exists(BASHRC) else ''
     text = ALIAS_RE.sub('\n', text).rstrip('\n')
-    block = f"{ALIAS_BEGIN}\nalias {name}='python3 {os.path.abspath(__file__)}'\n{ALIAS_END}\n"
+    block = (f"{ALIAS_BEGIN}\nalias {name}='python3 {os.path.abspath(__file__)} --dir {LINK_DIR} "
+             f"--records {RECORDS}'\n{ALIAS_END}\n")
     with open(BASHRC, 'w') as f:
         f.write((text + '\n\n' if text else '') + block)
 
@@ -483,11 +500,14 @@ def menu_remove(path, names):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--host', help='the machine whose names (default: this one)')
+    ap.add_argument('--dir', default=DEFAULT_DIR, help=f'the folder in /dev the names go in (default {DEFAULT_DIR})')
+    ap.add_argument('--records', default=DEFAULT_RECORDS,
+                    help=f'the folder of each machine\'s <host>.json (default {DEFAULT_RECORDS})')
     sub = ap.add_subparsers(dest='cmd')
     sub.add_parser('scan')
     a = sub.add_parser('add')
     a.add_argument('device', help='/dev/ttyUSB0, ttyACM1, a /dev/serial/by-id link ...')
-    a.add_argument('name', help='lower case, digits, _ (it becomes /dev/six_leg/<name>)')
+    a.add_argument('name', help='lower case, digits, _ (it becomes /dev/<dir>/<name>)')
     a.add_argument('--by', choices=METHODS)
     a.add_argument('--no-install', action='store_true', help='only record it')
     r = sub.add_parser('remove')
@@ -498,6 +518,7 @@ def main(argv=None):
     sub.add_parser('rules')
     args = ap.parse_args(argv)
 
+    configure(args.dir, args.records)
     path = records_path(args.host)
     if args.cmd is None:
         return menu(path)

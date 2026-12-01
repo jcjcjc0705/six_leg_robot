@@ -33,7 +33,7 @@ CallbackReturn Cmp10aImu::on_init(const hardware_interface::HardwareComponentInt
   const auto & hw = info_.hardware_parameters;
   try {
     if (!hw.count("port") || hw.at("port").empty()) {
-      throw std::invalid_argument("port is required (e.g. /dev/six_leg/imu)");
+      throw std::invalid_argument("port is required (e.g. /dev/ttyUSB0)");
     }
     port_ = hw.at("port");
     if (hw.count("baud")) {baud_ = std::stoi(hw.at("baud"));}

@@ -1,4 +1,5 @@
-// protocol.hpp on bytes captured from the CMP10A (2026-11-27, still on a desk, 230400 baud, RSW
+// robot_image/hardware/sensors/cmp10a_imu_hardware's protocol.hpp (header-only; test_cmp10a_protocol.py builds
+// and runs this with g++ and gtest) on bytes captured from the CMP10A (2026-11-27, still on a desk, 230400 baud, RSW
 // 0x020E: acceleration, angular velocity, angle, quaternion at 200 Hz): two output sets.
 #include <gtest/gtest.h>
 

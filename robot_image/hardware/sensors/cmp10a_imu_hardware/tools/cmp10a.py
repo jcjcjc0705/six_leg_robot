@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Yahboom CMP10A IMU (WitMotion standard protocol) over USB serial: the library behind cmp10a_ui.py.
 
-    python3 cmp10a.py [--port /dev/six_leg/imu] [--baud 230400]    read-only: settings, rates, 2 s still stats
+    python3 cmp10a.py [--port /dev/ttyUSB0] [--baud 230400]    read-only: settings, rates, 2 s still stats
 
 Packets are 11 bytes, 55 TYPE D0..D7 SUM (four little-endian int16). Register reads
 (FF AA 27 <reg> 00) answer with a 0x5F packet holding reg..reg+3; writes are FF AA <reg> <lo> <hi>
@@ -9,8 +9,8 @@ after an unlock (FF AA 69 88 B5, valid about 10 s). Writes change the module's R
 effect at once; save() (FF AA 00 00 00) stores everything to flash.
 
 The port is opened exclusively, like the ros2_control driver does: while one has it the other
-can't. To use the tools while the stack runs, first
-    ros2 control set_hardware_component_state imu unconfigured
+can't. To use the tools while the driver runs, first
+    ros2 control set_hardware_component_state <its component> unconfigured
 and afterwards set it back to active.
 """
 from __future__ import annotations
@@ -21,6 +21,7 @@ import glob
 import math
 import os
 import queue
+import re
 import statistics
 import sys
 import threading
@@ -59,8 +60,8 @@ REG_LEDOFF, REG_BANDWIDTH, REG_ORIENT, REG_AXIS6 = 0x1B, 0x1F, 0x23, 0x24
 REG_GYROCALITHR, REG_GYROCALTIME, REG_WZTIME, REG_WZSTATIC = 0x61, 0x63, 0x6E, 0x6F
 OFFSETS = [0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D]
 
-#: Settings for this robot (robot_image/hardware/sensors/cmp10a_imu_hardware/README.md).
-ROBOT_SETTINGS = {REG_RSW: 0x020E, REG_RRATE: 0x0B, REG_BAUD: 0x07, REG_BANDWIDTH: 0x01,
+#: The settings the README recommends for the ros2_control driver.
+RECOMMENDED = {REG_RSW: 0x020E, REG_RRATE: 0x0B, REG_BAUD: 0x07, REG_BANDWIDTH: 0x01,
                   REG_AXIS6: 1, REG_GYROCALITHR: 0}
 
 
@@ -181,14 +182,18 @@ def decode(kind: int, d) -> Optional[Tuple[float, ...]]:
 
 
 def find_ports() -> List[str]:
-    """/dev/six_leg/* (usb_names.py) first, then the other USB serial ports not already listed."""
+    """Every USB serial port, each once: the names udev rules give (a link in a /dev folder) first, then
+    /dev/serial/by-id, then ttyUSB / ttyACM."""
+    links = [p for p in sorted(glob.glob('/dev/*/*')) if os.path.islink(p)
+             and not p.startswith(('/dev/char/', '/dev/serial/'))
+             and re.fullmatch(r'tty(USB|ACM)\d+', os.path.basename(os.path.realpath(p)))]
     seen, out = set(), []
-    for pattern in ('/dev/six_leg/*', '/dev/serial/by-id/*', '/dev/ttyUSB*', '/dev/ttyACM*'):
-        for p in sorted(glob.glob(pattern)):
-            real = os.path.realpath(p)
-            if real not in seen:
-                seen.add(real)
-                out.append(p)
+    for p in links + sorted(glob.glob('/dev/serial/by-id/*')) + sorted(glob.glob('/dev/ttyUSB*') +
+                                                                       glob.glob('/dev/ttyACM*')):
+        real = os.path.realpath(p)
+        if real not in seen:
+            seen.add(real)
+            out.append(p)
     return out
 
 
@@ -434,11 +439,10 @@ def tilt_deg(acc: List[float]) -> float:
 
 def main():
     ap = argparse.ArgumentParser(description='Read-only look at a CMP10A: settings, rates, still statistics.')
-    ap.add_argument('--port', default='', help='default: /dev/six_leg/imu, else the first USB serial port')
+    ap.add_argument('--port', default='', help='default: the first USB serial port')
     ap.add_argument('--baud', type=int, default=0, help='default: detect')
     args = ap.parse_args()
-    port = args.port or ('/dev/six_leg/imu' if os.path.exists('/dev/six_leg/imu') else
-                         (find_ports() or [''])[0])
+    port = args.port or (find_ports() or [''])[0]
     if not port:
         sys.exit('no USB serial port')
     imu = Cmp10a()

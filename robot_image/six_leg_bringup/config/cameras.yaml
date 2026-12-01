@@ -1,6 +1,6 @@
 # The two D455 by serial: serial_no is the camera's (the label under it; rs-enumerate-devices), which
 # realsense2_camera opens; asic_serial is its USB serial (/sys/bus/usb/devices/*/serial), which
-# six_leg_devices.py looks for before the stack starts. Which is front and which back is provisional
+# six_leg_devices.py looks for before the stack starts (realsense_d455's d455.yaml has the rest). Which is front and which back is provisional
 # (on the bench, 2026-11-28): swap the two blocks' values once they are on the body.
 camera_front:
   serial_no: "135122250534"

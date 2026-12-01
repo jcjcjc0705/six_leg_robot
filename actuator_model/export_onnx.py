@@ -19,7 +19,7 @@ batched over joints, output shaft side:
 
 A stateless module (the ideal actuator) gets a state of size 1 that passes
 through. The numbers the node needs from package.json are copied into the
-model's metadata under ``six_leg.actuator`` (JSON): kind, state_size,
+model's metadata under ``actuator_model`` (JSON): kind, state_size,
 rotor_inertia, within_step, dt, torque_limit, delay_steps (0 until packages
 record a delay, 5.3). Every package directory under ``cfg.package_root`` is
 exported; this script takes no command-line arguments.
@@ -36,7 +36,7 @@ from .config import DEFAULT_CONFIG as cfg
 from .package import META_FILE, load_package
 
 ONNX_FILE = "model.onnx"
-META_KEY = "six_leg.actuator"
+META_KEY = "actuator_model"
 INPUTS = ["cmd_pos", "cmd_vel", "kp", "kd", "tau_ff", "pos", "vel", "state"]
 OUTPUTS = ["tau_output", "tau_motor", "state_next"]
 

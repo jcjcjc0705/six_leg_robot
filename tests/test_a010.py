@@ -5,8 +5,8 @@ import sys
 
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'robot_image', 'hardware', 'sensors',
-                                'sen0581_tof', 'tools'))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'robot_image', 'hardware',
+                                'sensors', 'sen0581_tof', 'tools'))
 import a010 as t  # noqa: E402
 
 # the header of a frame captured from a SEN0581 (2026-11-28): 00 FF, length 10016, the 16 info bytes
@@ -53,7 +53,7 @@ def test_intrinsics():
     assert (cx, cy) == (49.5, 49.5)
 
 
-# AT+COEFF? as a SEN0581 answered it (2026-11-30, tof_down_left)
+# AT+COEFF? as a SEN0581 answered it (2026-11-30, one module)
 COEFF = ('+COEFF=1\r\nOK\r\n{\r\n"mode": 0\r\n,"fx": 19660800\r\n,"fy": 19660800\r\n,"u0": 13015449\r\n,'
          '"v0": 13500416\r\n,"k1": 0\r\n,"k2": 0\r\n,"k3": 0\r\n,"k4_p1": 0\r\n,"k5_p2": 0\r\n,"skew": 0\r\n}')
 
@@ -189,7 +189,7 @@ def test_answers_among_pixels():
 
 
 def test_the_modules_own_messages():
-    # as tof_up_left answered on 2026-11-30 while sending frames: its own lines are not answers
+    # as one module answered on 2026-11-30 while sending frames: its own lines are not answers
     head = b'ERROR: Head[00 00] is missmatch\r\n'
     port = FakePort({'AT+DISP=2': b'Dragonfly ISP start tranfer\r\nDragonfly start data monitor\r\n' + head + b'OK\r\n',
                      'AT+DISP?': head + b'+DISP=2\r\n' + head + b'OK\r\n', 'AT+FPS=99': head + b'ERROR\r\n'})

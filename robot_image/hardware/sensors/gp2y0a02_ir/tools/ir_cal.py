@@ -1,21 +1,21 @@
-"""An IR's calibration, d = scale * V^-exponent (m), and the file it goes into (ir_scale, ir_exponent: A0-A5 in
-order): mega_hub's config/mega_hub.yaml, which the robot's node reads, when mega_hub is beside this package;
-else config/ir_calibration.yaml here. For ir_ui.py; no Qt.
+"""An IR's calibration, d = scale * V^-exponent (m), its distance the way sensor_msgs/Range wants it, and the file
+the calibration goes into: the lines `scale: [...]` and `exponent: [...]`, one value per input in order (the
+parameters hub_ir.py reads). By default config/ir_calibration.yaml here; ir_ui.py --config gives another (a
+robot's own board parameters). No Qt, no ROS.
 """
 import math
 import os
 import re
 
-NAMES = ['lf', 'lr', 'rf', 'rr', 'arm_l', 'arm_r']         # A0-A5
+CHANNELS = 6                                                # A0-A5
 DISTANCES = [0.20, 0.30, 0.50, 0.80, 1.20]                  # m: the calibration's default steps
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROBOT_CONFIG = os.path.normpath(os.path.join(HERE, '..', '..', 'mega_hub', 'config', 'mega_hub.yaml'))
-OWN_CONFIG = os.path.normpath(os.path.join(HERE, '..', 'config', 'ir_calibration.yaml'))
-CONFIG = ROBOT_CONFIG if os.path.exists(ROBOT_CONFIG) else OWN_CONFIG
+CONFIG = os.path.normpath(os.path.join(HERE, '..', 'config', 'ir_calibration.yaml'))
 DEFAULT = (0.6037, 1.16)            # the data sheet's typical curve (20 cm at 2.5 V, 150 cm at about 0.45 V)
-TEMPLATE = (f"# GP2Y0A02 calibration (ir_ui.py): d = ir_scale * V^-ir_exponent (m), A0-A5: {', '.join(NAMES)}\n"
-            f"ir_scale: [{', '.join([str(DEFAULT[0])] * len(NAMES))}]\n"
-            f"ir_exponent: [{', '.join([str(DEFAULT[1])] * len(NAMES))}]\n")
+KEYS = ('scale', 'exponent')
+TEMPLATE = (f"# GP2Y0A02 calibration (ir_ui.py): d = scale * V^-exponent (m), one per input in order\n"
+            f"scale: [{', '.join([str(DEFAULT[0])] * CHANNELS)}]\n"
+            f"exponent: [{', '.join([str(DEFAULT[1])] * CHANNELS)}]\n")
 
 
 def fit(points):
@@ -37,6 +37,17 @@ def distance(volts, scale, exponent):
     return scale * volts ** -exponent if volts > 0 else math.inf
 
 
+def range_reading(volts, scale, exponent, min_range=0.2, max_range=1.5):
+    """The distance (m) as sensor_msgs/Range wants it (REP 117): +inf past max_range (nothing there), -inf
+    under min_range."""
+    d = distance(volts, scale, exponent)
+    if d > max_range:
+        return math.inf
+    if d < min_range:
+        return -math.inf
+    return d
+
+
 def _find(text, key):
     m = re.search(rf'^(\s*{key}:\s*\[)([^\]]*)(\].*)$', text, re.M)
     if not m:
@@ -47,14 +58,14 @@ def _find(text, key):
 def read_config(path=CONFIG):
     """-> (scales, exponents), six each; the data sheet's curve when the file isn't there yet."""
     if not os.path.exists(path):
-        return [DEFAULT[0]] * len(NAMES), [DEFAULT[1]] * len(NAMES)
+        return [DEFAULT[0]] * CHANNELS, [DEFAULT[1]] * CHANNELS
     with open(path) as f:
         text = f.read()
     out = []
-    for key in ('ir_scale', 'ir_exponent'):
+    for key in KEYS:
         values = [float(v) for v in _find(text, key).group(2).split(',')]
-        if len(values) != len(NAMES):
-            raise ValueError(f'{key} has {len(values)} values, not {len(NAMES)}')
+        if len(values) != CHANNELS:
+            raise ValueError(f'{key} has {len(values)} values, not {CHANNELS}')
         out.append(values)
     return out[0], out[1]
 
@@ -68,7 +79,7 @@ def write_config(path, index, scale, exponent):
             f.write(TEMPLATE)
     with open(path) as f:
         text = f.read()
-    for key, value in (('ir_scale', f'{scale:.4f}'), ('ir_exponent', f'{exponent:.3f}')):
+    for key, value in (('scale', f'{scale:.4f}'), ('exponent', f'{exponent:.3f}')):
         m = _find(text, key)
         values = [v.strip() for v in m.group(2).split(',')]
         values[index] = value

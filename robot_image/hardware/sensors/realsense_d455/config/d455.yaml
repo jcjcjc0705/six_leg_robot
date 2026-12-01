@@ -1,5 +1,5 @@
-# RealSense D455 for realsense2_camera_node (4.59), both cameras. six_leg_bringup sets camera_name and
-# serial_no per camera (config/cameras.yaml).
+# RealSense D455 for realsense2_camera_node (4.59), every camera. camera_name and serial_no come from
+# whoever starts each one.
 /**:
   ros__parameters:
     enable_depth: true

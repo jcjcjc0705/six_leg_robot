@@ -7,11 +7,11 @@ import sys
 
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'robot_image', 'hardware', 'sensors',
-                                'ydlidar_tmini_plus', 'tools'))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'robot_image', 'hardware',
+                                'sensors', 'ydlidar_tmini_plus', 'tools'))
 import tmini as t  # noqa: E402
 
-# lidar_down, 2026-11-27: the scan command's answer, then a turn's first packet and the next one
+# a T-mini Plus, 2026-11-27: the scan command's answer, then a turn's first packet and the next one
 SCAN_ANSWER = bytes.fromhex('a55a0500004081')
 START = bytes.fromhex('aa55b901970097002551023405')
 NEXT = bytes.fromhex(
@@ -111,17 +111,17 @@ def test_blocked_ranges():
 
 def test_mounting():
     # upright, the front at +30 deg in its scan: yaw -30 deg; left then at +120 (+90)
-    assert t.mount_rpy('lidar_up', 30.0) == f'0 0 {math.radians(-30):.4f}'
-    assert t.turn_check('lidar_up', 30.0, 120.0)[2]
-    assert not t.turn_check('lidar_up', 30.0, -60.0)[2]                 # mirrored
+    assert t.mount_rpy(False, 30.0) == f'0 0 {math.radians(-30):.4f}'
+    assert t.turn_check(False, 30.0, 120.0)[2]
+    assert not t.turn_check(False, 30.0, -60.0)[2]                      # mirrored
     # turned over (rpy pi 0 yaw): the front at +30 needs yaw +30; left at -60 (-90)
-    assert t.mount_rpy('lidar_down', 30.0) == f'3.14159265 0 {math.radians(30):.4f}'
-    assert t.turn_check('lidar_down', 30.0, -60.0) == (-90.0, -90.0, True)
+    assert t.mount_rpy(True, 30.0) == f'3.14159265 0 {math.radians(30):.4f}'
+    assert t.turn_check(True, 30.0, -60.0) == (-90.0, -90.0, True)
 
 
 def test_config_file(tmp_path):
-    src = os.path.join(t.CONFIG_DIR, 'lidar_up.yaml')
-    path = str(tmp_path / 'lidar_up.yaml')
+    src = t.CONFIG                                     # the package's tmini_plus.yaml
+    path = str(tmp_path / 'lidar.yaml')
     shutil.copy(src, path)
     assert t.read_config(path) == {'frequency': 10.0, 'ignore_array': ''}
     t.write_config(path, frequency=8.5)
@@ -130,4 +130,3 @@ def test_config_file(tmp_path):
     with open(src) as a, open(path) as b:              # only the two values changed: comments kept
         changed = [(x, y) for x, y in zip(a.read().split('\n'), b.read().split('\n')) if x != y]
     assert len(changed) == 2 and all('#' in y for _, y in changed)
-    assert t.config_path('lidar_down').endswith(os.path.join('config', 'lidar_down.yaml'))

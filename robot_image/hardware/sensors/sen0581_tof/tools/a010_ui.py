@@ -4,18 +4,19 @@
 ydlidar_tmini_plus's tmini_ui.py.
 
     python3 a010_ui.py                                                # English (default)
-    python3 a010_ui.py --lang zh --port /dev/six_leg/tof_down_left    # 繁體中文, connect at start
+    python3 a010_ui.py --lang zh --port /dev/ttyUSB0                  # 繁體中文, connect at start
+    python3 a010_ui.py --config my_robot/a010.yaml                    # another settings file
 
 The module's settings and its own lens (AT+COEFF?); the live depth image in colours (hover over a
 pixel for its distance, drag a box for its statistics); the frame rate, lost frames and the link;
 the settings (read, set: the module keeps them until it loses power) and a raw AT command; the
-robot's config file (config/a010.yaml, the same for every ToF; from the repo only, and the image
-has to be rebuilt to use it); saving frames; and a flat-wall check: is a pixel value the depth
+driver's settings file (--config; config/a010.yaml by default), which a driver reads when it starts;
+saving frames; and a flat-wall check: is a pixel value the depth
 along z or the distance along its ray, and how far is the wall from a tape measure's.
 
 Connecting turns the USB output on (and ISP, if it was off: the driver turns it off on exit);
-disconnecting puts both back as they were. The port is opened exclusively: with the stack running, first, in its shell,
-`devices`, select the ToF, r; afterwards a starts its driver again.
+disconnecting puts both back as they were. The port is opened exclusively: a driver that has it open
+(a010_node.py) has to let go of it first.
 """
 
 from __future__ import annotations
@@ -46,12 +47,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from a010 import (  # noqa: E402
     A010, ANSWER_END, BINNING, COEFF_END, CONFIG_PATH, DISP_LCD, DISP_UART, DISP_USB, LCD_FPS, RANGE_MAX,
     RANGE_MIN, UART_BAUDS, ToFError, colour_lut, find_ports, intrinsics, lost_frames, lut, max_fps,
-    median_depth, new_frames, read_config, tof_name, turbo, usb_serial, wall_fit, write_config,
+    median_depth, new_frames, read_config, port_name, turbo, usb_serial, wall_fit, write_config,
 )
 
 MONO = QFont("monospace")
 EN, ZH = 0, 1
 LANG = EN
+CONFIG_FILE = CONFIG_PATH      # --config: the settings file
 
 STRINGS: Dict[str, tuple] = {
     "app_title": ("SEN0581 ToF Console", "SEN0581 ToF 控制台"),
@@ -62,7 +64,7 @@ STRINGS: Dict[str, tuple] = {
     "lang_btn": ("中文", "English"),
     "not_connected": ("not connected", "未連線"),
     "connected": ("{port} · {name}", "{port} · {name}"),
-    "unnamed": ("not a /dev/six_leg name", "不是 /dev/six_leg 的名稱"),
+    "unnamed": ("no udev name", "沒有 udev 名稱"),
     # left
     "grp_dev": ("Device", "裝置"),
     "d_name": ("Name", "名稱"), "d_sn": ("USB serial", "USB 序號"), "d_mode": ("Mode", "模式"),
@@ -109,11 +111,11 @@ STRINGS: Dict[str, tuple] = {
               "框（第 {r0}–{r1} 列、第 {c0}–{c1} 行）：{n} 點中 {v} 點有距離 · 中位數 {med:.3f} m · "
               "平均 {mean:.3f} m · 標準差 {sd:.1f} mm · {lo:.3f}–{hi:.3f} m"),
     "v_box_none": ("box rows {r0}-{r1}, cols {c0}-{c1}: no distance", "框（第 {r0}–{r1} 列、第 {c0}–{c1} 行）：沒有距離"),
-    "v_note": ("As /tof_*/depth/colored shows it: row 0 at the top; near red, far blue, black no distance; "
+    "v_note": ("As the driver's depth/colored shows it: row 0 at the top; near red, far blue, black no distance; "
                "the cross is the lens centre. Hover over a pixel for its distance and x y (optical frame: z "
                "forward, x right, y down; the value read as the depth along z, as the driver does). Drag a box "
                "for its statistics; right-click puts it back in the middle.",
-               "跟 /tof_*/depth/colored 一樣：第 0 列在上面；近的紅、遠的藍，黑色是沒有距離；十字是鏡頭中心。"
+               "跟驅動的 depth/colored 一樣：第 0 列在上面；近的紅、遠的藍，黑色是沒有距離；十字是鏡頭中心。"
                "滑鼠移到點上看距離和 x y（光學座標：z 朝前、x 朝右、y 朝下；像素值當成沿 z 的深度，跟驅動一樣）。"
                "拖一個框看框裡的統計；按右鍵回到中間。"),
     # settings
@@ -139,19 +141,19 @@ STRINGS: Dict[str, tuple] = {
     "s_lcd": ("; with the LCD on too the module sends only about {f} at 100×100 and loses the rest",
               "；小螢幕也開著時，100×100 模組每秒只送得出約 {f} 幀，其他的掉了"),
     "s_note": ("Only what you change is sent. ANTIMMI: 0 auto, 1-41 manual; it follows FPS (set FPS to 10 and "
-               "it reads 10). The stack's driver sets BINN, UNIT, FPS and the LCD output (lcd) from the config "
-               "file at every start and turns the USB output on.",
+               "it reads 10). The driver (a010_node.py) sets BINN, UNIT, FPS and the LCD output (lcd) from the "
+               "settings file at every start and turns the USB output on.",
                "只送出有改的項目。ANTIMMI：0 自動、1–41 手動；它會跟著 FPS 變（FPS 設成 10，讀回來是 10）。"
-               "stack 的驅動每次啟動都會照設定檔設 BINN、UNIT、FPS 和小螢幕輸出（lcd），並打開 USB 輸出。"),
-    "grp_cfg": ("Config file (the robot stack's settings, the same for every ToF)", "設定檔（stack 的設定，每顆 ToF 一樣）"),
+               "驅動（a010_node.py）每次啟動都會照設定檔設 BINN、UNIT、FPS 和小螢幕輸出（lcd），並打開 USB 輸出。"),
+    "grp_cfg": ("Settings file (the driver's)", "設定檔（驅動的）"),
     "c_file": ("File", "檔案"),
     "c_values": ("In the file", "檔案裡"),
     "c_write_mode": ("Write BINN, FPS, UNIT, LCD from above", "寫入上面的 BINN、FPS、UNIT、小螢幕"),
     "c_write_range": ("Write the colour range (Depth)", "寫入顏色範圍（深度圖）"),
     "c_reload": ("Re-read", "重新讀取"),
-    "c_note": ("After writing: docker/scripts/robot.sh build, then restart the stack (down, up).",
-               "寫入後：docker/scripts/robot.sh build，再重開 stack（down、up）才會用到。"),
-    "c_missing": ("{p} not found: run this from the repo to write the config", "找不到 {p}：要從 repo 執行才能寫設定檔"),
+    "c_note": ("A driver reads the file when it starts (from an image: once the image is built again).",
+               "驅動啟動時才會讀這個檔案（在 image 裡跑的：要重建 image）。"),
+    "c_missing": ("{p} not found", "找不到 {p}"),
     "grp_raw": ("AT command", "AT 指令"),
     "raw_send": ("Send", "送出"),
     "raw_hint": ("Sent as AT<text>\\r, e.g. +COEFF? or +FPS?; the answer goes to the log below.",
@@ -195,17 +197,15 @@ STRINGS: Dict[str, tuple] = {
     "w_save": ("Save the measurement…", "存下量測…"),
     # dialogs, log
     "confirm": ("Confirm", "確認"),
-    "q_write": ("Write to {p}:\n{c}\n\nRebuild the image and restart the stack to use it.",
-                "寫進 {p}：\n{c}\n\n要重建 image、重開 stack 才會用到。"),
+    "q_write": ("Write to {p}:\n{c}\n\nA driver uses it from its next start.",
+                "寫進 {p}：\n{c}\n\n驅動下次啟動時才會用到。"),
     "log_ready": ("ready", "就緒"),
     "log_connecting": ("connecting to {p} …", "連線到 {p} …"),
     "log_connected": ("connected: {s}", "已連線：{s}"),
     "log_error": ("error: {e}", "錯誤：{e}"),
     "log_busy": ("busy, try again in a moment", "忙碌中，稍後再試"),
-    "log_port_busy": ("{p} is in use: the robot stack's driver has it. In the stack's shell: devices, select the "
-                      "ToF, r (a starts its driver again afterwards).",
-                      "{p} 被佔用：robot stack 的驅動開著它。在 stack 的 shell 打 devices，選這顆 ToF，按 r"
-                      "（用完按 a 重新啟動驅動）。"),
+    "log_port_busy": ("{p} is in use: another program has it (a driver such as a010_node.py?): let it go first.",
+                      "{p} 被佔用：別的程式開著它（a010_node.py 之類的驅動？），先讓它放開。"),
     "log_lost": ("connection lost: {e}", "連線中斷：{e}"),
     "log_started": ("USB output on: frames coming", "USB 輸出已打開：開始收影像"),
     "log_stopped": ("USB output off", "USB 輸出已關閉"),
@@ -432,7 +432,7 @@ class MainWindow(QMainWindow):
         self.log_view.setFont(MONO)
         outer.addWidget(self.log_view)
 
-        cfg = read_config()
+        cfg = read_config(CONFIG_FILE)
         near, far = cfg.get("color_range", [RANGE_MIN, RANGE_MAX])
         self.near_spin.setValue(near)
         self.far_spin.setValue(far)
@@ -849,7 +849,7 @@ class MainWindow(QMainWindow):
     def update_conn(self):
         self.btn_connect.setText(tr("disconnect") if self.tof.is_open else tr("connect"))
         if self.tof.is_open:
-            self.lbl_conn.setText(tr("connected", port=self.tof.port, name=tof_name(self.tof.port) or tr("unnamed")))
+            self.lbl_conn.setText(tr("connected", port=self.tof.port, name=port_name(self.tof.port) or tr("unnamed")))
         else:
             self.lbl_conn.setText(tr("not_connected"))
 
@@ -859,7 +859,7 @@ class MainWindow(QMainWindow):
                 v.setText("—")
             return
         port, s = self.tof.port, self.module
-        self.dev["name"].setText(tof_name(port) or tr("unnamed"))
+        self.dev["name"].setText(port_name(port) or tr("unnamed"))
         self.dev["sn"].setText(usb_serial(port) or "—")
         n = BINNING.get(s.get("BINN"), "?")
         self.dev["mode"].setText(tr("mode_fmt", n=n, fps=s.get("FPS"), unit=s.get("UNIT"), isp=s.get("ISP"),
@@ -944,7 +944,7 @@ class MainWindow(QMainWindow):
         self.run_async(task, on_done=done)
 
     def fill_from_config(self):
-        cfg = read_config()
+        cfg = read_config(CONFIG_FILE)
         i = self.binn_box.findData(cfg.get("binn"))
         if i >= 0:
             self.binn_box.setCurrentIndex(i)
@@ -987,25 +987,25 @@ class MainWindow(QMainWindow):
 
     # ---------------- config file ----------------
     def load_config(self):
-        ok = os.path.isfile(CONFIG_PATH)
-        self.lbl_cfg_path.setText(CONFIG_PATH if ok else tr("c_missing", p=CONFIG_PATH))
+        ok = os.path.isfile(CONFIG_FILE)
+        self.lbl_cfg_path.setText(CONFIG_FILE if ok else tr("c_missing", p=CONFIG_FILE))
         self.btn_cfg_mode.setEnabled(ok)
         self.btn_cfg_range.setEnabled(ok)
         if not ok:
             self.lbl_cfg_values.setText("—")
             return
-        cfg = read_config()
+        cfg = read_config(CONFIG_FILE)
         self.lbl_cfg_values.setText(" · ".join(f"{k} {cfg.get(k, '—')}" for k in
                                               ("binn", "fps", "unit", "lcd", "point_cloud", "color_range")))
 
     def _write(self, **values):
-        cfg = read_config()
+        cfg = read_config(CONFIG_FILE)
         change = "\n".join(f"{k}: {cfg.get(k, '—')} → {v}" for k, v in values.items())
-        if not self.confirm(tr("q_write", p=CONFIG_PATH, c=change)):
+        if not self.confirm(tr("q_write", p=CONFIG_FILE, c=change)):
             return
         try:
-            write_config(CONFIG_PATH, **values)
-            self.log(tr("log_written", p=CONFIG_PATH) + "  " + change.replace("\n", "; "))
+            write_config(CONFIG_FILE, **values)
+            self.log(tr("log_written", p=CONFIG_FILE) + "  " + change.replace("\n", "; "))
         except Exception as e:
             self.log(tr("log_error", e=e))
         self.load_config()
@@ -1066,7 +1066,7 @@ class MainWindow(QMainWindow):
         if not path:
             return
         lens = self.lens
-        data = {"port": self.tof.port, "tof": tof_name(self.tof.port), "usb_serial": usb_serial(self.tof.port),
+        data = {"port": self.tof.port, "tof": port_name(self.tof.port), "usb_serial": usb_serial(self.tof.port),
                 "saved": time.time(), "settings": self.module,
                 "lens": None if lens is None else {"fx": lens.fx, "fy": lens.fy, "cx": lens.cx, "cy": lens.cy},
                 "distance": "pixel p: UNIT 0: (p / 5.1)^2 mm, UNIT u: p * u mm; 0 and 255: none",
@@ -1137,7 +1137,7 @@ class MainWindow(QMainWindow):
             return
         lens = w["lens"]
         depth = w["depth"]
-        data = {"port": self.tof.port, "tof": tof_name(self.tof.port), "usb_serial": usb_serial(self.tof.port),
+        data = {"port": self.tof.port, "tof": port_name(self.tof.port), "usb_serial": usb_serial(self.tof.port),
                 "saved": time.time(), "frames": w["frames"], "unit": w["unit"],
                 "lens": None if lens is None else {"fx": lens.fx, "fy": lens.fy, "cx": lens.cx, "cy": lens.cy},
                 "tape_m": self.wall_tape.value() or None,
@@ -1222,9 +1222,12 @@ def main():
     global LANG
     ap = argparse.ArgumentParser(description="SEN0581 (MaixSense-A010) ToF console")
     ap.add_argument("--lang", choices=["en", "zh"], default="en", help="startup language (default: en)")
-    ap.add_argument("--port", default="", help="connect to this port at start (e.g. /dev/six_leg/tof_down_left)")
+    ap.add_argument("--port", default="", help="connect to this port at start (e.g. /dev/ttyUSB0)")
+    ap.add_argument("--config", default=CONFIG_PATH, help=f"the settings file to write (default {CONFIG_PATH})")
     args, qt_args = ap.parse_known_args()
+    global CONFIG_FILE
     LANG = ZH if args.lang == "zh" else EN
+    CONFIG_FILE = os.path.abspath(args.config)
 
     app = QApplication([sys.argv[0]] + qt_args)
     window = MainWindow()

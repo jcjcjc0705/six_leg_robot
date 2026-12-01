@@ -161,7 +161,7 @@ python -m actuator_model.export_onnx      # 需要 onnx（requirements.txt）
 
 - **內容：** 模型的單步，以關節為批次，輸入、輸出跟下面的介面一樣（在馬達的輸出軸端）。
 - **狀態：** 理想模型沒有狀態，所以給它一個大小 1、原樣傳過去的狀態。
-- **metadata：** 包的 J、步內比例、dt、扭矩上限、延遲，寫在 `six_leg.actuator` 裡。
+- **metadata：** 包的 J、步內比例、dt、扭矩上限、延遲，寫在 `actuator_model` 裡。
 - **檢查：** 匯出後用沒見過的輸入跟 PyTorch 比對，誤差太大就失敗。
 - **重跑：** 每次匯出新的模型包後重跑一次。
 

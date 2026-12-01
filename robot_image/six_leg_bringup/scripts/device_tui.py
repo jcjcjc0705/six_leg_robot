@@ -71,7 +71,7 @@ DRIVERS = {'lidar_port': ('LiDAR', 'scan', LaserScan), 'camera_port': ('camera',
 # a board's sensor rows: (name, kind, topic ({own}: the stack's namespace, {ns}: the driver's), type, what)
 MEGA_SENSORS = [('gps_up', 'GPS', '{own}/gps_up/fix', NavSatFix, 'fix'),
                 ('gps_down', 'GPS', '{own}/gps_down/fix', NavSatFix, 'fix'),
-                ('ir', 'IR x6', '{ns}/ir_voltages', Float32MultiArray, 'readings')]
+                ('ir', 'IR x6', '{ns}/ir/voltages', Float32MultiArray, 'readings')]
 ON_BOARD = ('board', 'GPS', 'IR x6')     # rows of a board's driver: one driver, one port
 STATE_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 KINDS = [('damiao', 'DM motors'), ('oid_wheel', 'wheel'), ('wheeltec_gripper', 'gripper'),

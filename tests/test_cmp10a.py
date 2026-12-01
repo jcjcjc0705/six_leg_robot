@@ -5,8 +5,8 @@ import sys
 
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'robot_image', 'hardware', 'sensors',
-                                'cmp10a_imu_hardware', 'tools'))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'robot_image', 'hardware',
+                                'sensors', 'cmp10a_imu_hardware', 'tools'))
 import cmp10a as c  # noqa: E402
 
 # Two output sets from the CMP10A (2026-11-27, still, 230400 baud, RSW 0x020E), as in test_protocol.cpp.
@@ -56,7 +56,7 @@ def test_register_table():
     assert c.REG[0x40].show(2542) == '25.42 °C'
     assert ''.join(c.REG[0x7F + i].show(v) for i, v in
                    enumerate([0x5457, 0x3134, 0x3030, 0x3132, 0x3932, 0x3930])) == 'WT4100212909'
-    for reg, value in c.ROBOT_SETTINGS.items():
+    for reg, value in c.RECOMMENDED.items():
         assert c.REG[reg].rw == 'RW' and c.REG[reg].show(value) != '?'
 
 

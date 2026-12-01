@@ -4,16 +4,15 @@
 tmini_ui.py.
 
     python3 mega_ui.py                                                # English (default)
-    python3 mega_ui.py --lang zh --port /dev/six_leg/arduino_mega     # 繁體中文, connect at start
+    python3 mega_ui.py --lang zh --port /dev/ttyUSB0                  # 繁體中文, connect at start
 
-Its firmware version and uptime; the link (bytes a second, packets with a bad CRC); for each source (GPS up,
-GPS down, IR) the packets a second this machine gets and the Mega's own counters (bytes, good and bad frames,
-times its input buffer was full, time since the last good frame); and how much its clock drifts from this
-machine's. Ask it for its version, or restart it (connecting again restarts it). The GPS and the IR have
-their own windows: ublox_max_m10s/tools/gps_ui.py, gp2y0a02_ir/tools/ir_ui.py.
+Its firmware version and uptime; the link (bytes a second, packets with a bad CRC); how much its clock drifts
+from this machine's. Each UART (Serial1-3) and the analog pins: start them here (a baud, the pins), and see
+what comes: bytes a second here, the board's own counters (bytes, packets, times its input buffer was full),
+the last bytes; the pins' volts. Ask it for its version, or restart it (connecting again restarts it). A
+sensor's own window reads it through the board: ublox_max_m10s's gps_ui.py, gp2y0a02_ir's ir_ui.py.
 
-The port is opened exclusively: with the stack running, first, in its shell, `devices`, select arduino_mega,
-r; afterwards a takes it back.
+The port is opened exclusively: a driver that has it open (mega_hub_node.py) has to let go of it first.
 """
 
 from __future__ import annotations
@@ -29,8 +28,8 @@ try:
     from PyQt6.QtCore import Qt, QTimer
     from PyQt6.QtGui import QFont
     from PyQt6.QtWidgets import (
-        QApplication, QComboBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QMainWindow, QMessageBox,
-        QPushButton, QTextEdit, QVBoxLayout, QWidget,
+        QApplication, QComboBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
+        QMessageBox, QPushButton, QTextEdit, QVBoxLayout, QWidget,
     )
 except ImportError as exc:  # pragma: no cover
     raise SystemExit(
@@ -54,15 +53,13 @@ COMMON: Dict[str, tuple] = {
     "waiting": ("waiting for the Mega to restart (about 2 s)", "等 Mega 重開（約 2 s）"),
     "confirm": ("Confirm", "確認"),
     "yes": ("yes", "是"), "no": ("no", "否"),
-    "log_ready": ("Ready. With the robot stack running, release the Mega first: in its shell, devices, "
-                  "select arduino_mega, r (a takes it back).",
-                  "就緒。robot stack 在跑時，先放開 Mega：在 stack 的 shell 打 devices，選 arduino_mega 按 r"
-                  "（用完按 a 接回來）。"),
+    "log_ready": ("Ready. A driver that has the board's port open (mega_hub_node.py) has to let go of it first.",
+                  "就緒。有驅動（mega_hub_node.py）開著板子的序列埠時，要先讓它放開。"),
     "log_connecting": ("Connecting to {p}… (the Mega restarts)", "連線到 {p}…（Mega 會重開）"),
     "log_connected": ("{p}: {v}", "{p}：{v}"),
     "log_disconnected": ("Disconnected", "已斷線"),
-    "log_port_busy": ("{p} is held by another program: the robot stack? In its shell: devices, select "
-                      "arduino_mega, r.", "{p} 被別的程式佔用：robot stack？在它的 shell 打 devices，選 arduino_mega 按 r。"),
+    "log_port_busy": ("{p} is held by another program (a driver such as mega_hub_node.py?): let it go first.",
+                      "{p} 被別的程式佔用（mega_hub_node.py 之類的驅動？）：先讓它放開。"),
     "log_lost": ("Link lost: {e}", "連線中斷：{e}"),
     "log_error": ("Error: {e}", "錯誤：{e}"),
     "log_unhandled": ("Unexpected error: {e}", "未預期的錯誤：{e}"),
@@ -248,7 +245,7 @@ class MegaWindow(QMainWindow):
         if (self.link.is_open and not self.link.version and not self._version_asked and
                 time.monotonic() - self.link.opened_at > 3.0):
             self._version_asked = True            # its start-up version went missing (or it didn't restart)
-            self.link.send(hub.CMD_VERSION, hub.BOARD)
+            self.link.ask_version()
         if self.link.is_open and self.link.version and not self._version_logged:
             self._version_logged = True
             self.log(self.tr_("log_connected", p=self.link.port, v=self.link.version[1]))
@@ -267,7 +264,7 @@ def run(window_cls, description: str):
     """main() of a UI: --lang, --port (connect at start)."""
     ap = argparse.ArgumentParser(description=description)
     ap.add_argument("--lang", choices=["en", "zh"], default="en", help="startup language (default: en)")
-    ap.add_argument("--port", default="", help="connect to this port at start (e.g. /dev/six_leg/arduino_mega)")
+    ap.add_argument("--port", default="", help="connect to this port at start (e.g. /dev/ttyUSB0)")
     args, qt_args = ap.parse_known_args()
     window_cls.lang = ZH if args.lang == "zh" else EN
     app = QApplication([sys.argv[0]] + qt_args)
@@ -287,8 +284,8 @@ def run(window_cls, description: str):
     sys.exit(app.exec())
 
 
-SOURCES = [(hub.GPS, hub.GPS_UP, 'gps_up'), (hub.GPS, hub.GPS_DOWN, 'gps_down'), (hub.IR, hub.IR_SOURCE, 'ir')]
-COLUMNS = ['c_rate', 'c_bytes', 'c_frames', 'c_bad', 'c_dropped', 'c_since']
+CHANNELS = [f'Serial{u}' for u in hub.UARTS] + ['analog']
+COLUMNS = ['c_set', 'c_rate', 'c_board', 'c_last']
 
 
 class MegaUi(MegaWindow):
@@ -307,39 +304,44 @@ class MegaUi(MegaWindow):
         "drift_fast": ("{p:.0f} ppm faster than this machine", "比這台電腦快 {p:.0f} ppm"),
         "drift_wait": ("measuring (a few s)", "量測中（幾秒）"),
         "protocol_bad": ("{v}: this tool speaks {w}", "{v}：這個工具用的是 {w}"),
-        "grp_sources": ("Sources (once a second, from the Mega)", "各來源（Mega 每秒回報）"),
-        "c_rate": ("Packets/s here", "這邊收到 包/s"),
-        "c_bytes": ("Bytes read", "讀到的 bytes"),
-        "c_frames": ("Good frames", "好幀"),
-        "c_bad": ("Bad frames", "壞幀"),
-        "c_dropped": ("Buffer full", "緩衝滿"),
-        "c_since": ("Since last", "距上一個"),
-        "gps_up": ("GPS up", "GPS 上"), "gps_down": ("GPS down", "GPS 下"), "ir": ("IR ×6", "紅外線 ×6"),
-        "never": ("never", "還沒有"),
-        "src_note": ("Good frames: UBX frames with a good checksum (GPS), packets sent (IR). Bad frames: a bad "
-                     "checksum or length. Buffer full: times the Mega's 64-byte input buffer was full, so bytes were "
-                     "lost. Since last: for a GPS, its last NAV-PVT (5 a second once the Mega has set it up).",
-                     "好幀：checksum 對的 UBX 幀（GPS）、送出的包數（紅外線）。壞幀：checksum 或長度不對。"
-                     "緩衝滿：Mega 64 bytes 的輸入緩衝滿了的次數，有 byte 掉了。距上一個：GPS 算 NAV-PVT"
-                     "（Mega 設定好之後每秒 5 筆）。"),
+        "grp_channels": ("UARTs and analog pins", "UART 和類比腳"),
+        "c_set": ("Run at", "設定"),
+        "c_rate": ("Here", "這邊收到"),
+        "c_board": ("The board's counts", "板子的計數"),
+        "c_last": ("Last", "最後收到"),
+        "off": ("off", "關"),
+        "pins_hint": ("pins, e.g. 0-5", "腳位，例如 0-5"),
+        "uart_rate": ("{b:.0f} B/s", "{b:.0f} B/s"),
+        "uart_board": ("{n} bytes · {p} packets · buffer full {f}", "{n} bytes · {p} 包 · 緩衝滿 {f}"),
+        "analog_rate": ("{r:.0f} /s", "{r:.0f} 筆/s"),
+        "analog_board": ("{p} packets · every {s} ms, sent every {t} ms", "{p} 包 · 每 {s} ms 讀、每 {t} ms 送"),
+        "ch_note": ("After a start nothing runs: set a UART's baud or the pins to see what comes (Serial1 RX1 D19 "
+                    "TX1 D18, Serial2 RX2 D17 TX2 D16, Serial3 RX3 D15 TX3 D14; A0-A15). Buffer full: times its "
+                    "64-byte input buffer was full, so bytes were lost. Last: a UART's last bytes as text (. for the "
+                    "rest); the pins' volts (each one's median of 3 reads).",
+                    "開機後什麼都不跑：設 UART 的鮑率或類比腳，才看得到資料（Serial1 RX1 D19、TX1 D18，Serial2 RX2 D17、"
+                    "TX2 D16，Serial3 RX3 D15、TX3 D14；A0–A15）。緩衝滿：64 bytes 的輸入緩衝滿了的次數，有 byte 掉了。"
+                    "最後收到：UART 最後的 bytes 當文字看（其他的是 .）；類比腳的電壓（每腳最近 3 次讀值的中位數）。"),
         "ask_version": ("Ask its version", "問版本"),
         "restart": ("Restart the Mega", "重開 Mega"),
-        "restart_q": ("Restart the Mega? Its data stops for about 2 s, and it sets both GPS up again.",
-                      "重開 Mega？資料會停約 2 s，它會重新設定兩顆 GPS。"),
-        "fw_note": ("The firmware: mega_hub/firmware/firmware.sh build, then upload (disconnect here first). "
-                    "The GPS and the IR have their own windows: ublox_max_m10s/tools/gps_ui.py, "
-                    "gp2y0a02_ir/tools/ir_ui.py.",
-                    "韌體：mega_hub/firmware/firmware.sh build，再 upload（先在這裡斷線）。GPS 和紅外線各有自己的視窗："
-                    "ublox_max_m10s/tools/gps_ui.py、gp2y0a02_ir/tools/ir_ui.py。"),
+        "restart_q": ("Restart the Mega? Its data stops for about 2 s; what is set here starts again.",
+                      "重開 Mega？資料會停約 2 s，這裡設的會重新開始。"),
+        "fw_note": ("The firmware: mega_hub/firmware/firmware.sh build, then upload (disconnect here first). A sensor's "
+                    "own window reads it through the board: ublox_max_m10s's gps_ui.py, gp2y0a02_ir's ir_ui.py.",
+                    "韌體：mega_hub/firmware/firmware.sh build，再 upload（先在這裡斷線）。感測器自己的視窗也能經板子讀它："
+                    "ublox_max_m10s 的 gps_ui.py、gp2y0a02_ir 的 ir_ui.py。"),
         "log_restarting": ("Restarting the Mega…", "重開 Mega…"),
         "log_asked": ("Asked for its version", "已經問版本"),
+        "log_uart": ("Serial{u}: {b}", "Serial{u}：{b}"),
+        "log_pins": ("Analog pins: {p}", "類比腳：{p}"),
+        "log_bad_pins": ("Pins {t}: {e}", "腳位 {t}：{e}"),
     }
 
     def __init__(self):
         self._bytes = (time.monotonic(), 0)
         self._kbps = 0.0
         super().__init__()
-        self.resize(980, 620)
+        self.resize(1100, 640)
 
     def build_body(self) -> QWidget:
         body = QWidget()
@@ -352,16 +354,31 @@ class MegaUi(MegaWindow):
             form.addRow(self.label(title), self.board[key])
         box.addWidget(g)
 
-        g, grid = self.group("grp_sources", QGridLayout)
+        g, grid = self.group("grp_channels", QGridLayout)
         for j, key in enumerate(COLUMNS):
             grid.addWidget(self.label(key), 0, j + 1)
-        self.cells = {}
-        for i, (_t, _s, name) in enumerate(SOURCES):
-            grid.addWidget(self.label(name), i + 1, 0)
-            for j, key in enumerate(COLUMNS):
+        self.cells, self.baud_boxes = {}, {}
+        for i, name in enumerate(CHANNELS):
+            grid.addWidget(QLabel(name), i + 1, 0)
+            if name == 'analog':
+                self.pins_edit = QLineEdit()
+                self.t(self.pins_edit.setPlaceholderText, "pins_hint")
+                self.pins_edit.editingFinished.connect(self.set_pins)
+                grid.addWidget(self.pins_edit, i + 1, 1)
+            else:
+                uart = int(name[-1])
+                combo = QComboBox()
+                combo.addItems([""] + [str(b) for b in hub.BAUDS])
+                combo.setEditable(True)
+                combo.activated.connect(lambda _i, u=uart: self.set_baud(u))
+                combo.lineEdit().editingFinished.connect(lambda u=uart: self.set_baud(u))
+                self.baud_boxes[uart] = combo
+                grid.addWidget(combo, i + 1, 1)
+            for j, key in enumerate(COLUMNS[1:], 2):
                 self.cells[(name, key)] = self.value()
-                grid.addWidget(self.cells[(name, key)], i + 1, j + 1)
-        grid.addWidget(self.hint("src_note"), len(SOURCES) + 1, 0, 1, len(COLUMNS) + 1)
+                grid.addWidget(self.cells[(name, key)], i + 1, j)
+        grid.setColumnStretch(4, 1)
+        grid.addWidget(self.hint("ch_note"), len(CHANNELS) + 1, 0, 1, len(COLUMNS) + 1)
         box.addWidget(g)
 
         row = QHBoxLayout()
@@ -373,9 +390,28 @@ class MegaUi(MegaWindow):
         box.addStretch(1)
         return body
 
+    def set_baud(self, uart: int):
+        text = self.baud_boxes[uart].currentText().strip()
+        baud = int(text) if text.isdigit() else 0
+        if baud != self.link.uarts.get(uart, 0):
+            self.link.set_uart(uart, baud)
+            self.log(self.tr_("log_uart", u=uart, b=baud or self.tr_("off")))
+
+    def set_pins(self):
+        text = self.pins_edit.text()
+        try:
+            pins = hub.parse_pins(text)
+            hub.pins_mask(pins)
+        except ValueError as e:
+            self.log(self.tr_("log_bad_pins", t=text, e=e))
+            return
+        if pins != self.link.analog_pins:
+            self.link.set_analog(pins)
+            self.log(self.tr_("log_pins", p=", ".join(f"A{p}" for p in pins) or self.tr_("off")))
+
     def ask_version(self):
         if self.link.is_open:
-            self.link.send(hub.CMD_VERSION, hub.BOARD)
+            self.link.ask_version()
             self.log(self.tr_("log_asked"))
 
     def restart(self):
@@ -387,6 +423,8 @@ class MegaUi(MegaWindow):
             self.toggle_connect()
 
     def on_retranslate(self):
+        for combo in self.baud_boxes.values():
+            combo.setItemText(0, self.tr_("off"))
         self.on_tick()
 
     def on_tick(self):
@@ -402,6 +440,8 @@ class MegaUi(MegaWindow):
             return
         with link.lock:
             version, st, crc = link.version, link.status, link.reader.crc_errors
+            tails = {u: bytes(link.tail[u]) for u in hub.UARTS}
+            last = link.analog[-1][1] if link.analog else None
         self.board["version"].setText(version[1] if version else self.tr_("waiting"))
         if version:
             bad = version[0] != hub.PROTOCOL
@@ -414,20 +454,21 @@ class MegaUi(MegaWindow):
         drift = link.drift_ppm()
         self.board["drift"].setText(self.tr_("drift_wait") if drift is None else
                                     self.tr_("drift_slow", p=drift) if drift >= 0 else self.tr_("drift_fast", p=-drift))
-        for ptype, source, name in SOURCES:
-            src = st['sources'][name] if st else None
-            values = {"c_rate": f"{link.rate(ptype, source):.1f}"}
-            if src:
-                since = src['since_ms']
-                values.update(c_bytes=str(src['bytes']), c_frames=str(src['frames']), c_bad=str(src['bad']),
-                              c_dropped=str(src['dropped']),
-                              c_since=self.tr_("never") if since == 0xFFFFFFFF else f"{since} ms")
-            for key in COLUMNS:
-                cell = self.cells[(name, key)]
-                cell.setText(values.get(key, "—"))
-                warn = (key in ("c_bad", "c_dropped") and src and src[key[2:]] > 0) or \
-                       (key == "c_since" and src and (src['since_ms'] == 0xFFFFFFFF or src['since_ms'] > 1000))
-                cell.setStyleSheet("color:#e03131;" if warn else "")
+        for uart in hub.UARTS:
+            name, u = f'Serial{uart}', st['uarts'][uart] if st else None
+            running = u and u['baud']
+            self.cells[(name, "c_rate")].setText(self.tr_("uart_rate", b=link.byte_rate(uart)) if running else "—")
+            self.cells[(name, "c_board")].setText(
+                self.tr_("uart_board", n=u['bytes'], p=u['packets'], f=u['full']) if u else "—")
+            self.cells[(name, "c_board")].setStyleSheet("color:#e03131;" if u and u['full'] else "")
+            self.cells[(name, "c_last")].setText(hub.printable(tails[uart][-48:]) if tails[uart] else "—")
+        a = st['analog'] if st else None
+        self.cells[("analog", "c_rate")].setText(self.tr_("analog_rate", r=link.rate(hub.ANALOG, hub.ANALOG_SOURCE))
+                                                 if a and a['pins'] else "—")
+        self.cells[("analog", "c_board")].setText(
+            self.tr_("analog_board", p=a['packets'], s=a['sample_ms'], t=a['period_ms']) if a and a['pins'] else "—")
+        self.cells[("analog", "c_last")].setText(
+            "  ".join(f"A{p} {v:.2f} V" for p, v in sorted(last.items())) if last else "—")
 
 
 def main():

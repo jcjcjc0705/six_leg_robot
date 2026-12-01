@@ -1,5 +1,5 @@
 #!/bin/bash
-# usage: robot.sh [up [-d]|down|exec|debug|devices|<any docker compose subcommand>]
+# usage: robot.sh [up [-d]|down|exec|debug|devices|usb_names [...]|<any docker compose subcommand>]
 # The real robot, with the joints wired now (docker/robot.env).
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/utils.sh"
 

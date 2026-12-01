@@ -15,12 +15,12 @@
                The grippers (arm_l_gripper, arm_r_gripper) aren't in the URDF's kinematics, so
                only real and mock hardware have them, not the simulators.
     port_<limb>  the limb's USB2CAN: /dev/six_leg/can_<limb>, the name
-               robot_image/hardware/udev/usb_names.py gives it on each machine (by the adapter's
+               `robot.sh usb_names` gives it on each machine (by the adapter's
                serial number, or its USB port when two share one). Which adapter is on which limb
                is recorded there, per machine (<host>.json).
     imu        real hardware: whether the CMP10A IMU is wired (true/false; the bring-up decides
                from imu:= and devices:=, six_leg_devices.py)
-    port_imu   its serial port: the name robot_image/hardware/udev/usb_names.py gives it
+    port_imu   its serial port: the name `robot.sh usb_names` gives it
     imu_axes   how it sits: the IMU axis along base_link's x, y and z ("x y z" = aligned)
     lidar_<up|down>_xyz, _rpy  where each T-mini Plus sits on base_link (its frame lidar_up / lidar_down,
                which its /<name>/scan uses): the centre of the rotating head, x forward along the LiDAR's
@@ -242,7 +242,7 @@
   <xacro:tof_frame name="tof_down_right" xyz="$(arg tof_down_right_xyz)" rpy="$(arg tof_down_right_rpy)"/>
   <xacro:tof_frame name="tof_up_left" xyz="$(arg tof_up_left_xyz)" rpy="$(arg tof_up_left_rpy)"/>
   <xacro:tof_frame name="tof_up_right" xyz="$(arg tof_up_right_xyz)" rpy="$(arg tof_up_right_rpy)"/>
-  <!-- The Arduino Mega's two GPS and six IR (hardware/sensors/mega_hub): frames only. -->
+  <!-- The Arduino Mega's two GPS and six IR (hardware/boards/mega_hub): frames only. -->
   <xacro:sensor_frame name="gps_up" xyz="$(arg gps_up_xyz)" rpy="$(arg gps_up_rpy)"/>
   <xacro:sensor_frame name="gps_down" xyz="$(arg gps_down_xyz)" rpy="$(arg gps_down_rpy)"/>
   <xacro:macro name="ir_frame" params="name parent xyz rpy">

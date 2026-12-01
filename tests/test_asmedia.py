@@ -1,4 +1,4 @@
-"""robot_image/hardware/udev/asmedia.py on a made-up sysfs: PN54's ASMedia controller with a D455 on it, and
+"""robot_image/hardware/udev/asmedia.py on a made-up sysfs: an ASMedia controller with a D455 on it, and
 an AMD one that it leaves alone."""
 import os
 import sys
@@ -81,19 +81,19 @@ def test_reset(sysfs):
     assert a.l1_states(ASMEDIA, sysfs) == {'l1_1_aspm': '0', 'l1_2_aspm': '0'}   # and the power saving off
 
 
-# the kernel log as PN54 had it on 2026-11-30 (shortened)
-LOG = """Nov 30 17:36:58 pn54 kernel: xhci_hcd 0000:62:00.0: remove, state 4
-Nov 30 17:37:00 pn54 kernel: xhci_hcd 0000:62:00.0: new USB bus registered, assigned bus number 1
-Nov 30 17:37:00 pn54 kernel: xhci_hcd 0000:62:00.0: new USB bus registered, assigned bus number 2
-Nov 30 17:37:01 pn54 kernel: usb 2-1: new SuperSpeed USB device number 2 using xhci_hcd
-Nov 30 17:37:01 pn54 kernel: uvcvideo 2-1:1.0: UVC non compliance: disabling control 981ae2, due to error -5
-Nov 30 17:37:05 pn54 kernel: usb 5-3.7: new full-speed USB device number 30 using xhci_hcd
-Nov 30 17:38:46 pn54 kernel: xhci_hcd 0000:62:00.0: WARN Set TR Deq Ptr cmd failed due to incorrect slot or ep state.
-Nov 30 17:38:46 pn54 kernel: uvcvideo 2-1:1.1: Failed to set UVC probe control : -110 (exp. 48).
-Nov 30 17:38:47 pn54 kernel: usb 2-1: USB disconnect, device number 2
-Nov 30 17:40:17 pn54 kernel: usb 2-1: device descriptor read/8, error -110
-Nov 30 17:40:17 pn54 kernel: usb usb2-port1: unable to enumerate USB device
-Nov 30 17:41:00 pn54 kernel: usb 12-1: device descriptor read/8, error -110""".splitlines()
+# a machine's kernel log, 2026-11-30 (shortened)
+LOG = """Nov 30 17:36:58 host kernel: xhci_hcd 0000:62:00.0: remove, state 4
+Nov 30 17:37:00 host kernel: xhci_hcd 0000:62:00.0: new USB bus registered, assigned bus number 1
+Nov 30 17:37:00 host kernel: xhci_hcd 0000:62:00.0: new USB bus registered, assigned bus number 2
+Nov 30 17:37:01 host kernel: usb 2-1: new SuperSpeed USB device number 2 using xhci_hcd
+Nov 30 17:37:01 host kernel: uvcvideo 2-1:1.0: UVC non compliance: disabling control 981ae2, due to error -5
+Nov 30 17:37:05 host kernel: usb 5-3.7: new full-speed USB device number 30 using xhci_hcd
+Nov 30 17:38:46 host kernel: xhci_hcd 0000:62:00.0: WARN Set TR Deq Ptr cmd failed due to incorrect slot or ep state.
+Nov 30 17:38:46 host kernel: uvcvideo 2-1:1.1: Failed to set UVC probe control : -110 (exp. 48).
+Nov 30 17:38:47 host kernel: usb 2-1: USB disconnect, device number 2
+Nov 30 17:40:17 host kernel: usb 2-1: device descriptor read/8, error -110
+Nov 30 17:40:17 host kernel: usb usb2-port1: unable to enumerate USB device
+Nov 30 17:41:00 host kernel: usb 12-1: device descriptor read/8, error -110""".splitlines()
 
 
 def test_kernel_log():

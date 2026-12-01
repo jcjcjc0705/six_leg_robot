@@ -1,6 +1,6 @@
 #pragma once
 
-// WitMotion standard serial protocol (Yahboom CMP10A): no ROS, so it can be unit tested.
+// WitMotion standard serial protocol (Yahboom CMP10A): no ROS, header-only.
 //
 // Every packet is 11 bytes, 55 TYPE D0..D7 SUM: SUM is the low byte of the first ten bytes' sum and
 // D0..D7 are four little-endian int16. The module sends one set per output period, in TYPE order

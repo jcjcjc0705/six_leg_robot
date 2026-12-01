@@ -1,6 +1,6 @@
 {
   "host": "scream",
-  "note": "written by usb_names.py in this folder; /dev/six_leg/<name> on this machine",
+  "note": "written by usb_names.py; /dev/six_leg/<name> on this machine",
   "names": {
     "can_arm_l": {
       "by": "serial",

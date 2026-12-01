@@ -278,7 +278,7 @@ armature = 轉子慣量 + 步內比例 × (kd·dt/2 + kp·dt²/6)
 - 輪子驅動放在身體，所以輪轂馬達的三相線和霍爾線要穿過 J1–J4，包括行程 ±180° 的 J4。
 - hub 要選 Multi-TT 的。USB2CAN 是 USB CDC 裝置，如果是 full-speed（12 Mbps，用 `lsusb -t` 確認），Single-TT 的 hub 讓 6 個共用一條 12 Mbps：100 Hz 時每秒約 12,000 個封包，接近上限，延遲會變大、會掉幀。Multi-TT 的 hub 每個孔各有一條（`lsusb -v` 看到 `TT per port`）。
 - hub 是單一故障點，一斷就 6 肢同時失聯。每顆 DM 要設 TIMEOUT（暫存器 0x09，單位 50 µs）並存進 flash；輪子驅動要設心跳逾時。測試台的兩顆 DM 目前都是 0，plugin 啟動時會警告：程式被強制結束時馬達會維持使能並執行最後一筆指令，所以一律用 SIGINT 停止：離開 `docker/scripts/robot.sh` 的 shell、`robot.sh down`，或 Ctrl+C。
-- USB2CAN 用 `robot_image/hardware/udev/usb_names.py` 命名成 `/dev/six_leg/can_<肢>`（10 的「序列埠的固定名稱」），xacro 的 `port_<肢>` 預設就是這些名稱。哪個轉接器接哪一肢記在每台電腦的命名紀錄裡；序號唯一就用序號認，重複就用插的 USB 孔認。規則是 host 的 udev，image 裡裝不了（`/dev` 是 host 的 udev 建的）。
+- USB2CAN 用 `robot.sh usb_names` 命名成 `/dev/six_leg/can_<肢>`（10 的「序列埠的固定名稱」），xacro 的 `port_<肢>` 預設就是這些名稱。哪個轉接器接哪一肢記在每台電腦的命名紀錄裡；序號唯一就用序號認，重複就用插的 USB 孔認。規則是 host 的 udev，image 裡裝不了（`/dev` 是 host 的 udev 建的）。
 - 實機啟動時只開插著的設備（`six_leg_bringup/launch/six_leg_devices.py`）：`devices:=auto`（預設）拿掉沒插的那一肢、沒插的 IMU、LiDAR、相機和 ToF，`devices:=all` 缺一個就不啟動。組裝中的測試台用 auto；整台組好後用 all，因為少一隻腳或少 IMU 還照常啟動的機器人，比啟動不了更危險。LiDAR、相機和 ToF 的驅動是一般的 node，不是 ros2_control 的設備：只有它們、沒有任何一肢也沒有 IMU 時，不開 controller_manager（它沒有 ros2_control 的設備就不能跑），只開 `robot_state_publisher`、這些感測器、`state_monitor` 和 rosbridge。相機用 USB 序號（sysfs）看有沒有插、是不是 USB 3。
 - 插著但起不來的設備（不回應、DM 拒絕使能）：auto 時 controller_manager 不因它結束（`hardware_components_initial_state.shutdown_on_initial_state_failure` 設 false），它留在 unconfigured；每個 controller 有自己的 spawner，所以只有用到它的 controller 不啟動。`state_monitor` 每 2 s 查 controller_manager 的硬體清單，不是 active 超過 3 s 就報錯（紀錄、diagnostics 的 `hardware <名稱>`）並附重試指令。all 時照 ros2_control 的預設，controller_manager 結束。controller_manager 一結束（不管原因），bringup 就把整個 stack 停掉。
 - 執行中改設備的狀態：在 stack 的 shell 打 `devices`（`six_leg_bringup` 的 `device_tui`；compose 的 `SIX_LEG_NAMESPACE` 讓它和 `joint_tui` 自動看自己那份 stack），對一個設備啟動（重試）、停止、放開序列埠。一肢的 DM 和它的輪子或夾爪是不同的 hardware component，共用一個 USB2CAN（`hw_transport::acquire_can_bus`：同一個 port 只開一次，最後一個放開才關），所以放開序列埠是整個轉接器上的設備一起放開，接回來也一起。限制：ros2_control 在設備 configure、activate 的時候，controller_manager 的迴圈是停的，太久會讓其他設備逾時（實測：IMU 原本檢查 0.5 s，讓旁邊的夾爪 0.5 s 沒回應而被停掉）。所以 configure 要短：IMU 收到第一個封包就繼續（11–16 ms），夾爪不回應時最多 3 × 36 ms。DM 的 configure 會讀每顆馬達的暫存器，時間還沒量；量到之前，有 DM active 時啟動別的設備，`device_tui` 會先問。
@@ -954,19 +954,19 @@ AIPC USB 3 ── 感測器 hub（有電源、Multi-TT）─┬─ IMU CMP10A（
 AIPC USB 2.0 ── CAN hub（Multi-TT）── USB2CAN ×6（5.6）
 ```
 
-- **只有本來沒有 USB 的小感測器集中到 Mega。** GPS（UART）和紅外線（類比）資料少、慢一點沒關係，由 Arduino Mega 用自己的時鐘標時間，整理成一個封包串經它的 USB 送給 AIPC，省下轉接器和 USB 裝置。韌體和 AIPC 端的 `mega_hub_node.py` 放在 `hardware/sensors/mega_hub`。它們之間的 sensor hub 協定不綁 Mega（紅外線以 mV 送，板子的 ADC 細節留在韌體），換集線板時只要新韌體講同一套協定，node 和工具都不用改。node 發布 `/gps_up/fix`、`/gps_down/fix`（NavSatFix）和 `/ir_<肢>/range`（Range），stamp 換到 AIPC 的時鐘（Mega 的時鐘慢 0.65%，用最近 30 s 擬合偏差和漂移）。
+- **只有本來沒有 USB 的小感測器集中到 Mega。** GPS（UART）和紅外線（類比）資料少、慢一點沒關係，由 Arduino Mega 用自己的時鐘標時間，整理成一個封包串經它的 USB 送給 AIPC，省下轉接器和 USB 裝置。Mega 是通用的集線板（`hardware/boards/mega_hub`）：韌體不認識感測器，只照 AIPC 的設定轉送 UART 的 bytes、讀類比腳（mV，板子的 ADC 細節留在韌體）；它們之間的 sensor hub 協定不綁 Mega，換集線板時只要新韌體講同一套協定。AIPC 端的 `mega_hub_node.py` 管板子，每個感測器是它自己 package 的外掛（GPS：`ublox_max_m10s/hub_gps.py`，紅外線：`gp2y0a02_ir/hub_ir.py`），接了什麼寫在 `six_leg_bringup/config/mega_hub.yaml`。發布 `/gps_up/fix`、`/gps_down/fix`（NavSatFix）和 `/ir_<肢>/range`（Range），stamp 換到 AIPC 的時鐘（Mega 的時鐘慢 0.65%，用最近 30 s 擬合偏差和漂移）。
 - **其他的各自走 USB：**
   - IMU 是 policy 一定要有的輸入，要最短的路徑，也不能因為 Mega 當機一起斷；裝了金屬殼也只能用 USB。
   - ToF 每顆 100×100 深度圖，每秒 10 幀；模組照自己的速度每秒送約 15 幀（沒有新的就重送，約 150 kB；小螢幕輸出要關掉，否則只送得出約 7 幀），4 顆約 4.8 Mbps，Mega 跟 AIPC 之間（USB 轉序列，500 kbaud）裝不下，大資料也會擋住小資料。驅動是自己寫的 `a010_node.py`（`hardware/sensors/sen0581_tof`），發布深度影像和點雲，同樣由 `driver_port.py`（node `tof_port`）啟動。
   - LiDAR、D455 有現成的驅動。LiDAR 用 YDLIDAR 官方的 `ydlidar_ros2_driver`，Jazzy 沒有 apt 套件，機器人 image 從原始碼建（固定 commit）；每顆一個 node，`/lidar_up/scan`、`/lidar_down/scan`，10 Hz（`hardware/sensors/ydlidar_tmini_plus`）。它的 SDK 開序列埠時不上鎖，所以由 `six_leg_bringup` 的 `driver_port.py`（node `lidar_port`）先鎖住序列埠（flock，跟 `hw_transport::SerialPort` 一樣）再啟動驅動，結束了 2 s 後重開；`devices` 的 `r` 讓它停掉驅動、放開序列埠，給 `tmini_ui.py` 用。D455 用 Intel 的 `realsense2_camera`（Jazzy 有 apt 套件），每台一個 node，`/camera_front/...`、`/camera_back/...`，depth 和 color 848×480、30 Hz，依相機序號分前後（`hardware/sensors/realsense_d455`）；同樣由 `driver_port.py`（node `camera_port`）啟動，`r` 停掉驅動給 `realsense-viewer` 用；驅動啟動後 30 s 內沒有 `color/camera_info`，`driver_port` 重開它（相機啟動時沒回應，驅動不會自己結束）；收到後就不再檢查。
 - **時間同步不靠集中：** IMU 在 controller_manager 的迴圈裡跟關節狀態同一個週期讀；D455 有硬體時間戳記；LiDAR 每圈 6–12 Hz，差幾 ms 沒有影響。真的要更準時，用 GPS 的 PPS 或觸發線。
-- **序列埠的固定名稱：** 感測器的 `ttyUSB*`、`ttyACM*` 由 `robot_image/hardware/udev/usb_names.py` 固定成 `/dev/six_leg/<名稱>`（udev 的 symlink）。
+- **序列埠的固定名稱：** 感測器的 `ttyUSB*`、`ttyACM*` 由 `robot.sh usb_names` 固定成 `/dev/six_leg/<名稱>`（udev 的 symlink）。
   - 序號在插著的裝置裡唯一，就用 VID:PID 加序號認，插哪個孔都行；否則用插的 USB 孔認。便宜的 USB 轉序列晶片常常序號都一樣（IMU 和 LiDAR 轉接板的 CP2102 都是 0001），同款的要全部插著再命名。CP2101–CP2104 的序號可以重寫（`robot_image/hardware/udev/cp210x_serial.py`，只改序號，VID/PID 不動），寫成各自不同的就能用序號認，不用綁 USB 孔。
-  - 每台電腦各自命名，紀錄在 `robot_image/hardware/udev/<主機名稱>.json`（進 git），規則裝在主機的 `/etc/udev/rules.d/99-six-leg.rules`（要 sudo）。機器人的 container 掛著 `/dev`，看得到這些名稱。
+  - 每台電腦各自命名，紀錄在 `docker/usb_names/<主機名稱>.json`（進 git），規則裝在主機的 `/etc/udev/rules.d/99-six-leg.rules`（要 sudo）。工具本身是通用的 `robot_image/hardware/udev/usb_names.py`，`robot.sh usb_names` 給它這台的資料夾名稱（`six_leg`）和紀錄的位置。機器人的 container 掛著 `/dev`，看得到這些名稱。
   - D455 不是序列埠，driver 用相機序號分前後；USB2CAN 也照這個命名成 `can_<肢>`（5.6）。
 - **D455 各接 AIPC 一個 10 Gbps 的孔**，不經過 hub。
 - **感測器 hub 一定要有外接電源：** LiDAR 開機瞬間每顆 0.84–1.0 A、運轉 0.34–0.48 A（原廠建議每顆 5 V 1 A），加上 4 顆 ToF，要 4 A 以上；或者 LiDAR 改由機身的 5 V 供電。也要 Multi-TT：ToF 和 USB2CAN 一樣可能是 full-speed 裝置。
-- **Mega 的接法**（`hardware/sensors/mega_hub`）：GPS 模組板只拉出 UART，GPS（上）接 Serial2（D16、D17），GPS（下）接 Serial1（D18、D19），都是硬體 UART。Mega 是 5 V 邏輯、GPS 是 3.3 V，Mega 的 TX 經 1.5 kΩ / 2.2 kΩ 分壓接 GPS 的 R。Mega、GPS、紅外線都由 Mega 的 USB 5 V 供電，約 0.3–0.4 A。
+- **Mega 的接法**（`hardware/boards/mega_hub`）：GPS 模組板只拉出 UART，GPS（上）接 Serial2（D16、D17），GPS（下）接 Serial1（D18、D19），都是硬體 UART。Mega 是 5 V 邏輯、GPS 是 3.3 V，Mega 的 TX 經 1.5 kΩ / 2.2 kΩ 分壓接 GPS 的 R。Mega、GPS、紅外線都由 Mega 的 USB 5 V 供電，約 0.3–0.4 A。
 - **GPS 天線離 USB 3 遠一點：** USB 3 的線和 hub 有寬頻雜訊，可能干擾 GPS（1575 MHz）。
 - AIPC（PN54）約有 6 個 USB：前面 2 個 10 Gbps Type-A 加 1 個 Type-C，後面 1 個 USB4、1 個 10 Gbps Type-A、1 個 USB 2.0（依型號），上面用掉 4 個。
 

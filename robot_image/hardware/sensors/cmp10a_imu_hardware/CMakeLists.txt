@@ -27,11 +27,4 @@ install(DIRECTORY urdf DESTINATION share/${PROJECT_NAME})
 install(PROGRAMS tools/cmp10a.py tools/cmp10a_ui.py DESTINATION lib/${PROJECT_NAME})
 install(TARGETS cmp10a_imu_hardware LIBRARY DESTINATION lib)
 
-if(BUILD_TESTING)
-  find_package(ament_cmake_gtest REQUIRED)
-  ament_add_gtest(test_protocol test/test_protocol.cpp)
-  target_include_directories(test_protocol PRIVATE include)
-  target_compile_features(test_protocol PRIVATE cxx_std_17)
-endif()
-
 ament_package()

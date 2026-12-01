@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """YDLIDAR T-mini Plus over its USB adapter (CP2102, 230400 8N1): the library behind tmini_ui.py.
 
-    python3 tmini.py [--port /dev/six_leg/lidar_up] [--seconds 3]     read-only: info, health, frequency, scans
+    python3 tmini.py [--port /dev/ttyUSB0] [--seconds 3]     read-only: info, health, frequency, scans
 
-The protocol as YDLidar-SDK speaks it (src/YDlidarDriver.cpp at the commit robot_image/Dockerfile
-builds). Commands are A5 <cmd>; answers A5 5A <size: 30 bits LE> <type> <payload>:
+The protocol as YDLidar-SDK speaks it (src/YDlidarDriver.cpp). Commands are A5 <cmd>; answers A5 5A <size: 30 bits LE> <type> <payload>:
   0x90 device info  type 04, 20 bytes: model, firmware (minor, major), hardware, serial (16 digits)
   0x92 health       type 06, 3 bytes: status (0 good, 2 error), error code
   0x0D frequency    type 04, uint32 in 1/100 Hz; 0x0B, 0x0C (+-1 Hz) and 0x09, 0x0A (+-0.1 Hz)
@@ -17,11 +16,10 @@ LSN (points), FSA, LSA (bit 0 set; angle = value >> 1, in 1/64 deg), CS (the XOR
 is at FSA + i * (LSA - FSA) / (LSN - 1); the T-mini needs no angle correction.
 
 Angles here are the LiDAR's own (raw, clockwise, 0 deg at its mark). The ROS driver publishes them
-turned by 180 deg and mirrored (tmini_plus.yaml: reversion, inverted), counter-clockwise in frame
-lidar_up / lidar_down: ros_angle(raw) = 180 - raw, in -180..180. ignore_array is in ROS angles.
+turned by 180 deg and mirrored (tmini_plus.yaml: reversion, inverted), counter-clockwise in its frame:
+ros_angle(raw) = 180 - raw, in -180..180. ignore_array is in ROS angles.
 
-The port is opened exclusively (flock): while the stack's lidar_port has it, this can't open it.
-In the stack's shell, `devices`, select the LiDAR and press r; a takes it back.
+The port is opened exclusively (flock): while a driver that locks it has it, this can't open it.
 """
 from __future__ import annotations
 
@@ -271,7 +269,7 @@ def nearest(turn: Turn, min_range: float = RANGE_MIN) -> Optional[Tuple[float, f
 def blocked_ranges(turns: Sequence[Turn], near: float = 0.2, share: float = 0.8, bin_deg: float = 1.0,
                    margin: float = 1.0) -> List[Tuple[float, float]]:
     """ROS angle ranges (deg, ascending pairs in -180..180) where an echo closer than `near` m comes
-    in at least `share` of the turns: what blocks the view next to the LiDAR (the guard's pillars),
+    in at least `share` of the turns: what blocks the view next to the LiDAR (a guard's pillars),
     widened by `margin` on each side. A range across +-180 comes back as two."""
     if not turns:
         return []
@@ -330,24 +328,22 @@ def circular_mean(degs: Sequence[float]) -> Optional[float]:
     return math.degrees(math.atan2(s, c))
 
 
-FLIPPED = {'lidar_up': False, 'lidar_down': True}   # urdf: lidar_down turned over about x (rpy pi 0 yaw)
-
-
-def mount_rpy(name: str, front_deg: float) -> str:
-    """The urdf's lidar_<name>_rpy for a LiDAR that sees the robot's front at ROS angle front_deg.
+def mount_rpy(flipped: bool, front_deg: float) -> str:
+    """The URDF rpy of a LiDAR that sees the robot's front at ROS angle front_deg; flipped: mounted upside down
+    (turned over about x).
     Upright (rpy 0 0 yaw) a scan angle a is base angle a + yaw; turned over about x (pi 0 yaw) it is
     yaw - a. Either way the front (base angle 0) must come out at front_deg."""
-    if FLIPPED.get(name, False):
+    if flipped:
         return f'3.14159265 0 {math.radians(wrap180(front_deg)):.4f}'
     return f'0 0 {math.radians(wrap180(-front_deg)):.4f}'
 
 
-def turn_check(name: str, front_deg: float, left_deg: float) -> Tuple[float, float, bool]:
+def turn_check(flipped: bool, front_deg: float, left_deg: float) -> Tuple[float, float, bool]:
     """(left - front, what it should be, whether it is close): an object moved from the robot's front to
     its left goes +90 deg in an upright LiDAR's scan, -90 in a turned-over one. Off by 180 means the
     scan is mirrored (reversion / inverted) or the LiDAR sits the other way up."""
     diff = wrap180(left_deg - front_deg)
-    expected = -90.0 if FLIPPED.get(name, False) else 90.0
+    expected = -90.0 if flipped else 90.0
     return diff, expected, abs(wrap180(diff - expected)) < 30.0
 
 
@@ -363,27 +359,13 @@ def parse_ignore(text: str) -> List[Tuple[float, float]]:
     return [(values[k], values[k + 1]) for k in range(0, len(values), 2)]
 
 
-# ---------------------------------------------------------------- the per-LiDAR settings file
-CONFIG_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'config'))
-LIDAR_NAMES = ('lidar_up', 'lidar_down')
-
-
-def lidar_name(port: str) -> Optional[str]:
-    """lidar_up / lidar_down for a port that is (or links to the same device as) /dev/six_leg/<name>."""
-    real = os.path.realpath(port)
-    for name in LIDAR_NAMES:
-        p = f'/dev/six_leg/{name}'
-        if os.path.basename(port) == name or (os.path.exists(p) and os.path.realpath(p) == real):
-            return name
-    return None
-
-
-def config_path(name: str, config_dir: str = CONFIG_DIR) -> str:
-    return os.path.join(config_dir, f'{name}.yaml')
+# ---------------------------------------------------------------- a settings file
+# The driver's settings with frequency and ignore_array (a LiDAR's own file can hold just those two).
+CONFIG = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'config', 'tmini_plus.yaml'))
 
 
 def read_config(path: str) -> dict:
-    """{'frequency': float, 'ignore_array': str} from a lidar_<name>.yaml (only the keys it has)."""
+    """{'frequency': float, 'ignore_array': str} from a settings file (only the keys it has)."""
     out = {}
     try:
         with open(path) as f:
@@ -398,7 +380,7 @@ def read_config(path: str) -> dict:
 
 
 def write_config(path: str, frequency: Optional[float] = None, ignore: Optional[str] = None):
-    """Change frequency and/or ignore_array in a lidar_<name>.yaml, keeping its comments."""
+    """Change frequency and/or ignore_array in a settings file, keeping its comments."""
     with open(path) as f:
         lines = f.read().split('\n')
     for key, value in (('frequency', None if frequency is None else f'{frequency:.1f}'),
@@ -419,22 +401,39 @@ def write_config(path: str, frequency: Optional[float] = None, ignore: Optional[
 
 
 # ---------------------------------------------------------------- the device
+def udev_names(port: str) -> List[str]:
+    """The names udev rules give the port's device (links in a /dev folder, not /dev/serial or /dev/char)."""
+    real = os.path.realpath(port)
+    return [p for p in sorted(glob.glob('/dev/*/*')) if os.path.islink(p)
+            and not p.startswith(('/dev/char/', '/dev/serial/')) and os.path.realpath(p) == real]
+
+
+def port_name(port: str) -> str:
+    """The port's udev name (its link's file name), '' when it has none."""
+    names = [port] if port in udev_names(port) else udev_names(port)
+    return os.path.basename(names[0]) if names else ''
+
+
 def find_ports() -> List[str]:
-    """/dev/six_leg/lidar_* first, then the other USB serial ports not already listed."""
+    """Every USB serial port, each once: the names udev rules give (a link in a /dev folder) first, then
+    /dev/serial/by-id, then ttyUSB / ttyACM."""
+    links = [p for p in sorted(glob.glob('/dev/*/*')) if os.path.islink(p)
+             and not p.startswith(('/dev/char/', '/dev/serial/'))
+             and re.fullmatch(r'tty(USB|ACM)\d+', os.path.basename(os.path.realpath(p)))]
     seen, out = set(), []
-    for pattern in ('/dev/six_leg/lidar_*', '/dev/six_leg/*', '/dev/ttyUSB*', '/dev/ttyACM*'):
-        for p in sorted(glob.glob(pattern)):
-            real = os.path.realpath(p)
-            if real not in seen:
-                seen.add(real)
-                out.append(p)
+    for p in links + sorted(glob.glob('/dev/serial/by-id/*')) + sorted(glob.glob('/dev/ttyUSB*') +
+                                                                       glob.glob('/dev/ttyACM*')):
+        real = os.path.realpath(p)
+        if real not in seen:
+            seen.add(real)
+            out.append(p)
     return out
 
 
 def busy_hint(port: str, e: Exception) -> str:
     text = str(e)
     if 'lock' in text.lower() or 'busy' in text.lower():
-        return (f'{port} is in use (the robot stack? In its shell: devices, select the LiDAR, r): {text}')
+        return f'{port} is in use (by a driver?): {text}'
     return f'{port}: {text}'
 
 
@@ -659,7 +658,7 @@ class Tmini:
 
 def main():
     ap = argparse.ArgumentParser(description='Read-only check of a T-mini Plus: info, health, frequency, scans.')
-    ap.add_argument('--port', default=None, help='default: the first of /dev/six_leg/lidar_*')
+    ap.add_argument('--port', default=None, help='default: the first USB serial port')
     ap.add_argument('--seconds', type=float, default=3.0)
     args = ap.parse_args()
     port = args.port or next(iter(find_ports()), None)

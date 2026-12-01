@@ -23,7 +23,6 @@
        needed) to keep robot images small. -->
   <exec_depend>python3-serial</exec_depend>
 
-  <test_depend>ament_cmake_gtest</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

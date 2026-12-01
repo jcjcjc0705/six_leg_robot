@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """DFRobot SEN0581 = Sipeed MaixSense-A010 3D ToF over USB: the library behind a010_ui.py and the driver.
 
-    python3 a010.py --port /dev/six_leg/tof_down_left [--seconds 3]     settings, then frames (USB output and
-                                                                         ISP on only while it runs)
+    python3 a010.py --port /dev/ttyUSB0 [--seconds 3]     settings, then frames (USB output and ISP on only
+                                                           while it runs)
 
 USB: the module shows up as an FT2232 (0403:6010, "SIPEED Meta Sense Lite"), two serial ports; the
 first (interface 00) talks, the second does nothing. The baud rate set on the port makes no
 difference (the link is USB, about 150 kB/s whatever it is set to).
 
-AT commands (screamlab/sensor/ToF/SEN0581/通訊協定_AT指令.md), each ending in \\r: AT+X? answers
+AT commands (the module's AT command manual), each ending in \\r: AT+X? answers
 +X=<v>\\r\\nOK\\r\\n, AT+X=<v> answers OK. ISP (0 stop, 1 run), BINN (1: 100x100, 2: 50x50, 4: 25x25),
 DISP (bits: 1 LCD, 2 USB, 4 UART), BAUD (the 4-pin UART), UNIT (0: auto, 1-10 mm), FPS (1-19),
 ANTIMMI (-1 off, 0 auto, 1-41 manual). AT+COEFF? (not in that list; Sipeed's ROS driver asks it)
@@ -21,7 +21,7 @@ Info: command, output mode, sensor temperature, driver temperature, exposure (4 
 reserved, rows, cols, frame id (u16 LE, 12 bits), ISP version, reserved. A pixel p is a distance:
 UNIT 0: (p / 5.1)^2 mm (finer up close); UNIT u: p * u mm. p = 0 and p = 255 carry no distance.
 
-Measured (PN54, 2026-11-30, 100x100): the module sends frames at its own pace, 15-22/s with only
+Measured (2026-11-30, 100x100): the module sends frames at its own pace, 15-22/s with only
 DISP's USB bit (15/s is about 150 kB/s), about 6.9/s with the LCD bit on too (10/s on 2026-11-28). FPS sets
 how many it takes: fewer than it sends, and it sends the latest again (the same frame id, sometimes
 with the top 20-odd rows already the next frame's: new_frames drops these); more, and the rest are
@@ -52,7 +52,6 @@ SETTINGS = ('ISP', 'BINN', 'DISP', 'BAUD', 'UNIT', 'FPS', 'ANTIMMI')
 DISP_LCD, DISP_USB, DISP_UART = 1, 2, 4
 BINNING = {1: 100, 2: 50, 4: 25}        # BINN -> rows = cols
 UART_BAUDS = (9600, 57600, 115200, 230400, 460800, 921600, 1000000, 2000000, 3000000)   # BAUD 0-8
-ROBOT_SETTINGS = {'BINN': 1, 'FPS': 10, 'UNIT': 0}   # what the driver sets (README)
 HEADER = 20                     # 00 FF, length, 16 info bytes
 NOT_TEXT = bytes(b for b in range(256) if not (32 <= b < 127 or b in (10, 13)))   # AT answers are ASCII
 FULL = 100                      # pixels a side without binning: AT+COEFF? is for these
@@ -244,24 +243,28 @@ def intrinsics(rows: int, cols: int, lens: Optional[Lens] = None):
 
 
 def find_ports() -> List[str]:
-    """/dev/six_leg/tof_* first, then the other USB serial ports."""
+    """Every USB serial port, each once: the names udev rules give (a link in a /dev folder) first, then
+    /dev/serial/by-id, then ttyUSB / ttyACM."""
+    links = [p for p in sorted(glob.glob('/dev/*/*')) if os.path.islink(p)
+             and not p.startswith(('/dev/char/', '/dev/serial/'))
+             and re.fullmatch(r'tty(USB|ACM)\d+', os.path.basename(os.path.realpath(p)))]
     seen, out = set(), []
-    for pattern in ('/dev/six_leg/tof_*', '/dev/six_leg/*', '/dev/ttyUSB*', '/dev/ttyACM*'):
-        for p in sorted(glob.glob(pattern)):
-            real = os.path.realpath(p)
-            if real not in seen:
-                seen.add(real)
-                out.append(p)
+    for p in links + sorted(glob.glob('/dev/serial/by-id/*')) + sorted(glob.glob('/dev/ttyUSB*') +
+                                                                       glob.glob('/dev/ttyACM*')):
+        real = os.path.realpath(p)
+        if real not in seen:
+            seen.add(real)
+            out.append(p)
     return out
 
 
-def tof_name(port: str) -> str:
-    """The port's /dev/six_leg name ('' when it has none)."""
+def port_name(port: str) -> str:
+    """The port's udev name (a link in a /dev folder, not /dev/serial or /dev/char), '' when it has none."""
     real = os.path.realpath(port)
-    for p in sorted(glob.glob('/dev/six_leg/*')):
-        if os.path.realpath(p) == real:
-            return os.path.basename(p)
-    return ''
+    links = [p for p in sorted(glob.glob('/dev/*/*')) if os.path.islink(p)
+             and not p.startswith(('/dev/char/', '/dev/serial/')) and os.path.realpath(p) == real]
+    links = [port] if port in links else links
+    return os.path.basename(links[0]) if links else ''
 
 
 def usb_serial(port: str) -> str:
@@ -396,7 +399,7 @@ def wall_fit(depth_m, lens: Optional[Lens] = None, along: str = 'z') -> Optional
 def busy_hint(port: str, e: Exception) -> str:
     text = str(e)
     if 'lock' in text.lower() or 'busy' in text.lower():
-        return f'{port} is in use (the robot stack? In its shell: devices, select the ToF, r): {text}'
+        return f'{port} is in use (by a driver?): {text}'
     return f'{port}: {text}'
 
 
@@ -549,7 +552,7 @@ class A010:
 
 def main():
     ap = argparse.ArgumentParser(description='Check a SEN0581 (MaixSense-A010): settings, then frames.')
-    ap.add_argument('--port', default=None, help='default: the first of /dev/six_leg/tof_*')
+    ap.add_argument('--port', default=None, help='default: the first USB serial port')
     ap.add_argument('--seconds', type=float, default=3.0)
     args = ap.parse_args()
     port = args.port or next(iter(find_ports()), None)

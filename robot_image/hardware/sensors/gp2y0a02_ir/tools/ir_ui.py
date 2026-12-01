@@ -4,7 +4,8 @@
 tmini_ui.py.
 
     python3 ir_ui.py                                                     # English (default)
-    python3 ir_ui.py --lang zh --hub --port /dev/six_leg/arduino_mega    # 繁體中文, a sensor hub board
+    python3 ir_ui.py --lang zh --hub --port /dev/ttyUSB0                 # 繁體中文, a sensor hub board
+    python3 ir_ui.py --hub --pins 8-13 --names front,back,left,right,up,down --config my_robot/board.yaml
     python3 ir_ui.py --lang zh --port /dev/ttyACM0 --baud 115200 --unit 1023@5V    # any board printing numbers
 
 The IR gives a voltage, so a board reads it; two kinds (ir_source.py): a sensor hub board (the Arduino Mega's
@@ -12,14 +13,13 @@ mega_hub firmware, or another board that speaks its protocol), or any board that
 numbers for each reading (volts, millivolts, or ADC counts of a given full scale).
 
 Live: each input's voltage (the median of the last 0.2 s) and its distance by the calibration, and which one
-reads the highest (block one to see which input it is on: A0-A5 are lf, lr, rf, rr, arm_l, arm_r). Plot: the
-voltages over the last 10 s. Calibration: one IR at a time, a flat board at a few distances, the voltage of each
-recorded, d = scale * V^-exponent fitted, and written into the calibration file (ir_cal.py: mega_hub's
-config/mega_hub.yaml beside this package, which the robot uses after docker/scripts/robot.sh build and a
-restart of the stack).
+reads the highest (block one to see which input it is on; --names labels them). Plot: the voltages over the
+last 10 s. Calibration: one IR at a time, a flat board at a few distances, the voltage of each recorded,
+d = scale * V^-exponent fitted, and written into the calibration file (--config; by default ir_cal.py's: mega_hub's
+config/mega_hub.yaml beside this package). A node reads the file when it starts.
 
-The port is opened exclusively: with the robot stack running, first, in its shell, `devices`, select the board
-(arduino_mega), r; afterwards a takes it back.
+The port is opened exclusively: a driver that has it open (mega_hub_node.py on a sensor hub board) has to let go
+of it first.
 """
 
 from __future__ import annotations
@@ -54,6 +54,14 @@ MONO = QFont("monospace")
 EN, ZH = 0, 1
 LANG = EN
 COLOURS = ["#1c7ed6", "#e8590c", "#f59f00", "#2f9e44", "#ae3ec9", "#495057"]
+PINS = list(range(6))       # --pins: a sensor hub board's pins read (a board printing numbers: its columns)
+NAMES = [""] * 6            # --names: a label for each
+CONFIG = ""                 # --config: the calibration file
+
+
+def label(i: int) -> str:
+    pin = f"A{PINS[i]}" if i < len(PINS) else f"#{i + 1}"
+    return f"{pin} {NAMES[i]}" if NAMES[i] else pin
 V_MAX = 3.3             # V at the right of the bars and the top of the plot
 LIVE = 0.2              # s: the median the live values take
 SPAN = 10.0             # s the plot shows
@@ -65,7 +73,7 @@ STRINGS: Dict[str, tuple] = {
     "app_title": ("GP2Y0A02YK0F IR Console", "GP2Y0A02YK0F 紅外線控制台"),
     "how": ("Read by", "接法"),
     "how_hub": ("a sensor hub board", "經集線板"),
-    "how_no_hub": ("a sensor hub board: mega_hub/tools/hub.py not found", "經集線板：找不到 mega_hub/tools/hub.py"),
+    "how_no_hub": ("a sensor hub board: mega_hub's hub.py not found", "經集線板：找不到 mega_hub 的 hub.py"),
     "how_text": ("a board printing numbers", "文字（任何板子）"),
     "port": ("Port", "序列埠"), "baud": ("Baud", "鮑率"), "unit": ("Numbers in", "數字是"),
     "unit_V": ("volts", "電壓（V）"), "unit_mV": ("millivolts", "毫伏（mV）"),
@@ -79,7 +87,7 @@ STRINGS: Dict[str, tuple] = {
     "h_input": ("Input", "輸入"), "h_volts": ("Voltage", "電壓"), "h_dist": ("Distance", "距離"),
     "far": ("nothing within 1.5 m", "1.5 m 內沒東西"), "near": ("under 20 cm", "20 cm 以內"),
     "l_highest": ("Highest now", "現在最高的"),
-    "highest_fmt": ("A{i} {n}: {v:.2f} V", "A{i} {n}：{v:.2f} V"),
+    "highest_fmt": ("{n}: {v:.2f} V", "{n}：{v:.2f} V"),
     "highest_none": ("none above {b:.1f} V: nothing within about 60 cm", "沒有超過 {b:.1f} V：約 60 cm 內沒東西"),
     "l_rate": ("Readings", "讀值"), "rate_fmt": ("{r:.1f} a second", "每秒 {r:.1f} 筆"),
     "live_note": ("Block one IR with a hand at about 20 cm: its row goes red. That shows which input it is on.",
@@ -96,31 +104,29 @@ STRINGS: Dict[str, tuple] = {
     "clear": ("Clear", "清除"), "fit": ("Fit", "擬合"), "write": ("Write to the file", "寫進檔案"),
     "cal_note": ("A flat, light board (at least 10 x 10 cm), square to the beam, at each distance from the front of "
                  "the IR; nothing else within its view. Select a row, Record, move the board, the next row, ... "
-                 "Then Fit, and Write. mega_hub.yaml is the robot's: it uses it after docker/scripts/robot.sh build "
-                 "and a restart of the stack. The distances can be edited.",
+                 "Then Fit, and Write. A node reads the file when it starts. The distances can be edited.",
                  "在 IR 正前方放一塊平的淺色板子（至少 10 × 10 cm），垂直於光束，視野裡不要有別的東西。"
-                 "選一列、按記錄，移動板子，換下一列……都量完按擬合，再寫入。mega_hub.yaml 是機器人用的：寫進去後，要 "
-                 "docker/scripts/robot.sh build 再重開 stack 才會生效。距離可以改。"),
+                 "選一列、按記錄，移動板子，換下一列……都量完按擬合，再寫入。node 啟動時才會讀這個檔案。距離可以改。"),
     "confirm": ("Confirm", "確認"), "no_data": ("no data", "無資料"),
-    "log_ready": ("Ready. With the robot stack running, release the board first: in its shell, devices, select it "
-                  "(arduino_mega), r (a takes it back).",
-                  "就緒。robot stack 在跑時，先放開板子：在 stack 的 shell 打 devices，選它（arduino_mega）按 r（用完按 a 接回來）。"),
+    "log_ready": ("Ready. A driver that has the port open (mega_hub_node.py on a sensor hub board) has to let go "
+                  "of it first.",
+                  "就緒。有驅動開著序列埠時（集線板的 mega_hub_node.py），要先讓它放開。"),
     "log_connecting": ("Connecting to {p}…", "連線到 {p}…"),
     "log_hub": ("{p}: {v}", "{p}：{v}"),
     "log_text": ("{p}: {n} numbers a line", "{p}：每行 {n} 個數字"),
     "log_disconnected": ("Disconnected", "已斷線"),
-    "log_port_busy": ("{p} is held by another program: the robot stack? In its shell: devices, select it, r.",
-                      "{p} 被別的程式佔用：robot stack？在它的 shell 打 devices，選它按 r。"),
+    "log_port_busy": ("{p} is held by another program (a driver such as mega_hub_node.py?): let it go first.",
+                      "{p} 被別的程式佔用（mega_hub_node.py 之類的驅動？）：先讓它放開。"),
     "log_lost": ("Link lost: {e}", "連線中斷：{e}"),
     "log_error": ("Error: {e}", "錯誤：{e}"),
     "log_unhandled": ("Unexpected error: {e}", "未預期的錯誤：{e}"),
-    "log_recording": ("A{i} {n}: recording {d:.0f} cm…", "A{i} {n}：記錄 {d:.0f} cm…"),
-    "log_recorded": ("A{i} {n}: {d:.0f} cm → {v:.3f} V ({k} readings)", "A{i} {n}：{d:.0f} cm → {v:.3f} V（{k} 筆）"),
+    "log_recording": ("{n}: recording {d:.0f} cm…", "{n}：記錄 {d:.0f} cm…"),
+    "log_recorded": ("{n}: {d:.0f} cm → {v:.3f} V ({k} readings)", "{n}：{d:.0f} cm → {v:.3f} V（{k} 筆）"),
     "log_no_readings": ("No readings of this input while recording", "記錄期間這一路沒有讀值"),
-    "log_fit": ("A{i} {n}: {r}", "A{i} {n}：{r}"),
-    "log_written": ("A{i} {n} written to {p}", "A{i} {n} 已寫進 {p}"),
-    "write_q": ("Write A{i} {n}'s scale {a:.4f} and exponent {b:.3f} into {p}?",
-                "把 A{i} {n} 的 scale {a:.4f}、exponent {b:.3f} 寫進 {p}？"),
+    "log_fit": ("{n}: {r}", "{n}：{r}"),
+    "log_written": ("{n} written to {p}", "{n} 已寫進 {p}"),
+    "write_q": ("Write {n}'s scale {a:.4f} and exponent {b:.3f} into {p}?",
+                "把 {n} 的 scale {a:.4f}、exponent {b:.3f} 寫進 {p}？"),
     "log_cal_error": ("Calibration: {e}", "校正：{e}"),
     "select_row": ("Select a row first", "先選一列"),
 }
@@ -188,7 +194,7 @@ class VoltPlot(QWidget):
         n = max((len(v) for _, v in self.series), default=0)
         x0 = left + pw - 6
         for i in reversed(range(n)):                                  # legend, right to left
-            text = f"A{i} {ir_cal.NAMES[i]}"
+            text = label(i)
             tw = p.fontMetrics().horizontalAdvance(text) + 18
             x0 -= tw
             p.fillRect(QRectF(x0, 8, 10, 10), QColor(COLOURS[i]))
@@ -213,7 +219,7 @@ class MainWindow(QMainWindow):
         self._record = None             # (row, channel, start, end)
         self._fitted = None             # (channel, scale, exponent)
         self._announced = self._asked = False
-        self.calibration = ir_cal.read_config()
+        self.calibration = ir_cal.read_config(CONFIG)
         root = QWidget()
         self.setCentralWidget(root)
         outer = QVBoxLayout(root)
@@ -322,8 +328,8 @@ class MainWindow(QMainWindow):
         for j, key in ((0, "h_input"), (1, "h_volts"), (3, "h_dist")):
             grid.addWidget(self.label(key), 0, j)
         self.tags, self.bars, self.volt_text, self.dist_text = [], [], [], []
-        for i, name in enumerate(ir_cal.NAMES):
-            tag = QLabel(f"A{i} {name}")
+        for i in range(ir_cal.CHANNELS):
+            tag = QLabel(label(i))
             tag.setStyleSheet(f"color:{COLOURS[i]};font-weight:bold;")
             self.tags.append(tag)
             grid.addWidget(tag, i + 1, 0)
@@ -359,10 +365,10 @@ class MainWindow(QMainWindow):
         box = QVBoxLayout(page)
         form = QFormLayout()
         self.sensor = QComboBox()
-        self.sensor.addItems([f"A{i} {n}" for i, n in enumerate(ir_cal.NAMES)])
+        self.sensor.addItems([label(i) for i in range(ir_cal.CHANNELS)])
         form.addRow(self.label("c_sensor"), self.sensor)
         self.cal_file, self.cal_now, self.cal_fit = self.value(), self.value(), self.value()
-        self.cal_file.setText(ir_cal.CONFIG)
+        self.cal_file.setText(CONFIG)
         form.addRow(self.label("c_file"), self.cal_file)
         form.addRow(self.label("c_now"), self.cal_now)
         form.addRow(self.label("c_fit"), self.cal_fit)
@@ -417,13 +423,9 @@ class MainWindow(QMainWindow):
             w.setVisible(text)
 
     def refresh_ports(self):
-        import glob
         current = self.port_box.currentText()
         self.port_box.clear()
-        names = sorted(glob.glob('/dev/six_leg/*'))
-        seen = {os.path.realpath(p) for p in names}
-        names += [p for p in sorted(glob.glob('/dev/ttyUSB*') + glob.glob('/dev/ttyACM*')) if os.path.realpath(p) not in seen]
-        for p in names:
+        for p in ir_source.serial_ports():
             real = os.path.realpath(p)
             self.port_box.addItem(p if real == p else f"{p}  ({os.path.basename(real)})", p)
         if current:
@@ -456,7 +458,7 @@ class MainWindow(QMainWindow):
         self.log(tr("log_connecting", p=port))
         try:
             if self.via_hub():
-                self.source = ir_source.HubIr(self.hub)
+                self.source = ir_source.HubIr(self.hub, PINS)
                 self.source.open(port)
             else:
                 self.source = ir_source.TextIr()
@@ -519,7 +521,7 @@ class MainWindow(QMainWindow):
             return
         now = time.monotonic()
         self._record = (r, ch, now, now + RECORD)
-        self.log(tr("log_recording", i=ch, n=ir_cal.NAMES[ch], d=d * 100))
+        self.log(tr("log_recording", n=label(ch), d=d * 100))
 
     def _finish_record(self):
         r, ch, start, end = self._record
@@ -531,7 +533,7 @@ class MainWindow(QMainWindow):
         v = statistics.median(readings)
         self.table.item(r, 1).setText(f"{v:.3f}")
         self.table.item(r, 2).setText(str(len(readings)))
-        self.log(tr("log_recorded", i=ch, n=ir_cal.NAMES[ch], d=self.row_distance(r) * 100, v=v, k=len(readings)))
+        self.log(tr("log_recorded", n=label(ch), d=self.row_distance(r) * 100, v=v, k=len(readings)))
         if r + 1 < self.table.rowCount():
             self.table.selectRow(r + 1)
 
@@ -557,7 +559,7 @@ class MainWindow(QMainWindow):
         self._fitted = (ch, a, b)
         text = tr("fit_fmt", a=a, b=b, e=worst)
         self.cal_fit.setText(text)
-        self.log(tr("log_fit", i=ch, n=ir_cal.NAMES[ch], r=text))
+        self.log(tr("log_fit", n=label(ch), r=text))
 
     def write(self):
         if not self._fitted:
@@ -565,15 +567,15 @@ class MainWindow(QMainWindow):
         if not self._fitted:
             return
         ch, a, b = self._fitted
-        if not self.confirm(tr("write_q", i=ch, n=ir_cal.NAMES[ch], a=a, b=b, p=ir_cal.CONFIG)):
+        if not self.confirm(tr("write_q", n=label(ch), a=a, b=b, p=CONFIG)):
             return
         try:
-            ir_cal.write_config(ir_cal.CONFIG, ch, a, b)
-            self.calibration = ir_cal.read_config()
+            ir_cal.write_config(CONFIG, ch, a, b)
+            self.calibration = ir_cal.read_config(CONFIG)
         except (OSError, ValueError) as e:
             self.log(tr("log_cal_error", e=e))
             return
-        self.log(tr("log_written", i=ch, n=ir_cal.NAMES[ch], p=ir_cal.CONFIG))
+        self.log(tr("log_written", n=label(ch), p=CONFIG))
         self._show_calibration()
 
     # ---------------- live
@@ -631,7 +633,7 @@ class MainWindow(QMainWindow):
                 self.volt_text[i].setText(f"{volts[i]:.2f} V")
                 d = ir_cal.distance(volts[i], scales[i], exponents[i])
                 self.dist_text[i].setText(tr("far") if d > 1.5 else tr("near") if d < 0.2 else f"{d * 100:.0f} cm")
-            self.highest.setText(tr("highest_fmt", i=top, n=ir_cal.NAMES[top], v=volts[top]) if hot
+            self.highest.setText(tr("highest_fmt", n=label(top), v=volts[top]) if hot
                                  else tr("highest_none", b=BLOCKED))
         self.rate.setText(tr("rate_fmt", r=src.rate()))
         self.plot.set_series(recent[::2])
@@ -652,7 +654,25 @@ def main():
     ap.add_argument("--hub", action="store_true", help="the port is a sensor hub board's")
     ap.add_argument("--baud", type=int, default=0, help="a board printing numbers: its baud (default 115200)")
     ap.add_argument("--unit", choices=ir_source.UNITS, default="", help="a board printing numbers: what they are")
+    ap.add_argument("--pins", default="0-5", help="a sensor hub board's analog pins, up to six (default 0-5: A0-A5)")
+    ap.add_argument("--names", default="", help="a label for each input, comma-separated (e.g. where each IR is)")
+    ap.add_argument("--config", default=ir_cal.CONFIG,
+                    help=f"the calibration file to read and write (default {ir_cal.CONFIG})")
     args, qt_args = ap.parse_known_args()
+    global CONFIG
+    CONFIG = os.path.abspath(args.config)
+    try:
+        pins = [int(v) for part in args.pins.upper().replace("A", "").split(",") if part
+                for v in (range(int(part.split("-")[0]), int(part.split("-")[-1]) + 1))]
+    except ValueError:
+        ap.error(f"--pins {args.pins}: e.g. 0-5 or 0,2,4")
+    if not 1 <= len(pins) <= ir_cal.CHANNELS or not all(0 <= v <= 15 for v in pins):
+        ap.error(f"--pins: one to {ir_cal.CHANNELS} of 0-15")
+    PINS[:] = pins
+    names = [n.strip() for n in args.names.split(",")] if args.names else []
+    if len(names) > ir_cal.CHANNELS:
+        ap.error(f"--names: at most {ir_cal.CHANNELS}")
+    NAMES[:len(names)] = names
     LANG = ZH if args.lang == "zh" else EN
     app = QApplication([sys.argv[0]] + qt_args)
     window = MainWindow()

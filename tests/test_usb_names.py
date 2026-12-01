@@ -58,13 +58,13 @@ def test_rules_and_matching(sysfs):
     serial = {'by': 'serial', 'vid': '2e88', 'pid': '4603', 'serial': '00000000050C', 'port': None}
     port = {'by': 'port', 'vid': '10c4', 'pid': 'ea60', 'serial': None, 'port': '1-4.4'}
     assert u.rule('can', serial) == ('SUBSYSTEM=="tty", ATTRS{idVendor}=="2e88", ATTRS{idProduct}=="4603", '
-                                     'ATTRS{serial}=="00000000050C", SYMLINK+="six_leg/can"')
+                                     'ATTRS{serial}=="00000000050C", SYMLINK+="usb_names/can"')
     assert u.rule('imu', port) == ('SUBSYSTEM=="tty", KERNELS=="1-4.4", ATTRS{idVendor}=="10c4", '
-                                   'ATTRS{idProduct}=="ea60", SYMLINK+="six_leg/imu"')
+                                   'ATTRS{idProduct}=="ea60", SYMLINK+="usb_names/imu"')
     assert [d['tty'] for d in plugged if u.matches(port, d)] == ['ttyUSB0']
     twins = {'by': 'serial', 'vid': '10c4', 'pid': 'ea60', 'serial': '0001', 'port': None}
     assert sorted(d['tty'] for d in plugged if u.matches(twins, d)) == ['ttyUSB0', 'ttyUSB1']
-    text = u.rules_text({'imu': dict(port, product='CP2102')}, 'robot_image/hardware/udev/x.json')
+    text = u.rules_text({'imu': dict(port, product='CP2102')}, 'records/x.json')
     assert text.count('SYMLINK+=') == 1 and 'by USB port 1-4.4' in text
 
 
@@ -106,9 +106,26 @@ def test_a_device_with_two_ports(tmp_path):
     assert rec['interface'] == '00'
     assert u.rule('tof_a', rec) == ('SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6010", '
                                     'ATTRS{serial}=="202206 4AC812", ENV{ID_USB_INTERFACE_NUM}=="00", '
-                                    'SYMLINK+="six_leg/tof_a"')
+                                    'SYMLINK+="usb_names/tof_a"')
     assert [d['tty'] for d in plugged if u.matches(rec, d)] == ['ttyUSB3']
     assert 'interface' not in u.record_of(by['ttyUSB0'], 'serial', plugged)   # one port: as before
     assert u.SERIAL_RE.match('202206 4AC812')
     for bad in (' x', 'x ', 'a  b', 'a"b', 'a\\b'):
         assert not u.SERIAL_RE.match(bad)
+
+
+def test_its_folder_and_records(tmp_path):
+    """--dir and --records: the /dev folder, its rules file and alias block, and where the records are."""
+    try:
+        u.configure('my_robot', str(tmp_path / 'records'))
+        assert u.RULES_PATH == '/etc/udev/rules.d/99-my-robot.rules'
+        assert u.ALIAS_BEGIN == '# >>> my_robot usb_names >>>'
+        assert u.records_path('pc') == str(tmp_path / 'records' / 'pc.json')
+        rec = {'by': 'serial', 'vid': '10c4', 'pid': 'ea60', 'serial': 'IMU', 'port': None}
+        assert u.rule('imu', rec).endswith('SYMLINK+="my_robot/imu"')
+        u.save(u.records_path('pc'), {'imu': rec})          # makes the folder
+        assert u.load(u.records_path('pc')) == {'imu': rec}
+        with pytest.raises(u.UserError):
+            u.configure('My-Robot')
+    finally:
+        u.configure()

@@ -4,9 +4,8 @@
   <name>ydlidar_tmini_plus</name>
   <version>0.1.0</version>
   <description>
-    YDLIDAR T-mini Plus settings for ydlidar_ros2_driver (built from source in the robot image),
-    and tmini.py / tmini_ui.py to check and set up a LiDAR directly; six_leg_bringup starts one
-    driver per LiDAR.
+    YDLIDAR T-mini Plus settings for ydlidar_ros2_driver (no apt package on Jazzy: built from source),
+    and tmini.py / tmini_ui.py to check and set up a LiDAR directly; one driver per LiDAR.
   </description>
   <maintainer email="a0905256272@gmail.com">screamlab</maintainer>
   <license>Apache-2.0</license>

@@ -4,8 +4,8 @@ import sys
 
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'robot_image', 'hardware', 'sensors', 'gp2y0a02_ir',
-                                'tools'))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'robot_image', 'hardware',
+                                'sensors', 'gp2y0a02_ir', 'tools'))
 import ir_cal  # noqa: E402
 import ir_source  # noqa: E402
 
@@ -25,3 +25,13 @@ def test_calibration_file_of_its_own(tmp_path):
     ir_cal.write_config(path, 0, 0.5, 1.2)
     scales, exponents = ir_cal.read_config(path)
     assert scales[0] == 0.5 and exponents[0] == 1.2 and scales[1:] == [ir_cal.DEFAULT[0]] * 5
+
+
+def test_ir_on_a_board_reads_its_pins_in_order():
+    hub = ir_source.hub_module()
+    assert hub is not None
+    src = ir_source.HubIr(hub, [8, 3])
+    assert src.channels == 2 and src.link.analog_pins == [8, 3]
+    for fn in src.link._analog_fns:             # as the reader thread hands it out
+        fn({3: 0.5, 8: 2.0}, 1000, 7.0)
+    assert src.readings(0) == [(7.0, [2.0, 0.5])]

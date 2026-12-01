@@ -2,7 +2,7 @@
 """Which of six_leg's devices the real robot's stack uses: one USB2CAN per limb (its DM joints and
 its wheel or gripper), the IMU, the two LiDARs, the four ToFs and the Arduino Mega (both GPS and the six
 IR), each a /dev/six_leg/<name> from robot_image/hardware/udev, and the two RealSense D455, by the USB
-serial realsense_d455/config/cameras.yaml gives for each.
+serial six_leg_bringup/config/cameras.yaml gives for each.
 
 bringup.launch.py calls resolve() for hardware:=real; `docker/scripts/robot.sh devices` runs this
 file on the host to show the same table without starting anything:
@@ -51,8 +51,8 @@ MEGA = 'arduino_mega'                       # mega_hub: both GPS and the six IR,
 GPS = ['gps_up', 'gps_down']                # u-blox MAX-M10S, on the Mega
 IRS = [f'ir_{limb}' for limb in ('lf', 'lr', 'rf', 'rr', 'arm_l', 'arm_r')]   # GP2Y0A02 at each ankle, the Mega's A0-A5
 REALSENSE_VID = '8086'
-CAMERAS_FILE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'hardware',
-                                             'sensors', 'realsense_d455', 'config', 'cameras.yaml'))
+CAMERAS_FILE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'config',
+                                             'cameras.yaml'))
 
 
 def sensor_port(name: str) -> str:
@@ -67,7 +67,7 @@ class Plan(collections.namedtuple('Plan', 'joints imu lidars cameras tofs mega l
 
 
 def load_cameras(path=CAMERAS_FILE):
-    """realsense_d455's cameras.yaml -> {name: {'serial_no': ..., 'asic_serial': ...}} (no yaml module:
+    """config/cameras.yaml -> {name: {'serial_no': ..., 'asic_serial': ...}} (no yaml module:
     this runs on the host too)."""
     out, name = {}, None
     try:
@@ -109,7 +109,7 @@ def realsense_usb(sys_root='/sys'):
 
 
 def can_port(limb: str) -> str:
-    """The limb's USB2CAN, as robot_image/hardware/udev/usb_names.py names it."""
+    """The limb's USB2CAN, as `robot.sh usb_names` names it."""
     return f'/dev/six_leg/can_{limb}'
 
 
@@ -188,7 +188,7 @@ def resolve(joints='all', devices='auto', imu='auto', ports=None, imu_port=IMU_P
         elif not serial or not asic:
             if required:
                 fatal.append(name)
-            lines.append(f'  {name:14s} {what:28s} NOT SET: its serials in realsense_d455/config/cameras.yaml')
+            lines.append(f'  {name:14s} {what:28s} NOT SET: its serials in six_leg_bringup/config/cameras.yaml')
         elif asic in speeds:
             cams.append((name, serial))
             speed = speeds[asic]
@@ -209,12 +209,12 @@ def resolve(joints='all', devices='auto', imu='auto', ports=None, imu_port=IMU_P
     if fatal:
         raise MissingDevices('\n'.join([header] + lines + [
             f'Missing: {", ".join(fatal)}. Plug them in and name them (serial ports: '
-            'robot_image/hardware/udev/usb_names.py; cameras: realsense_d455/config/cameras.yaml), '
+            '`robot.sh usb_names`; cameras: six_leg_bringup/config/cameras.yaml), '
             'or start with devices:=auto.']))
     if not keep and not imu_on and not lidars and not cams and not tofs and not megas:
         raise MissingDevices('\n'.join([header] + lines + [
             'Nothing to start: no device is plugged in (or asked for). Plug one in and name it '
-            '(robot_image/hardware/udev/usb_names.py), or try the stack on hardware:=mock.']))
+            '(`robot.sh usb_names`), or try the stack on hardware:=mock.']))
     out = 'all' if joints == 'all' and len(keep) == len(ALL_JOINTS) else ','.join(keep) or 'none'
     return Plan(out, imu_on, lidars, cams, tofs, megas[0][1] if megas else None, [header] + lines)
 

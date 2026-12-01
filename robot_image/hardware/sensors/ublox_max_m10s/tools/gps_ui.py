@@ -4,20 +4,20 @@
 
     python3 gps_ui.py                                         # English (default)
     python3 gps_ui.py --lang zh --port /dev/ttyUSB3           # 繁體中文, a GPS on its own adapter, connect at start
-    python3 gps_ui.py --lang zh --hub --port /dev/six_leg/arduino_mega     # both GPS on the sensor hub board
+    python3 gps_ui.py --lang zh --hub --uarts 1,2 --port /dev/ttyUSB0     # GPS on a sensor hub board's Serial1, 2
 
 Two ways to reach a GPS (ublox.py): direct, its UART on any 3.3 V USB serial adapter (the baud found by
-listening, or given); or through a sensor hub board (the Arduino Mega's mega_hub firmware, or another board
-that speaks its protocol), both GPS side by side.
+listening, or given); or on a sensor hub board's UARTs (the Arduino Mega's mega_hub firmware, or another board
+that speaks its protocol; the baud given, 38400 when auto), up to three side by side.
 
 For each GPS: its fix (type, satellites used, position, height, accuracy, speed, UTC) from NAV-PVT, and each
 satellite's signal (C/N0, dBHz) from NAV-SAT, which this window asks for once a second: green bars are the
 satellites in the fix. Outdoors that shows how well an antenna sees the sky (USB 3 cables and hubs nearby can
 drown the signal). Its version (MON-VER), and a hot, warm or cold start (GNSS only). Nothing is saved on the
-GPS; connected directly, NAV-PVT is asked for while the GPS sends only NMEA (its factory setting).
+GPS; NAV-PVT is asked for while the GPS doesn't send it by itself (from the factory it sends only NMEA).
 
-The port is opened exclusively: with the robot stack running, first, in its shell, `devices`, select the
-board (arduino_mega), r; afterwards a takes it back.
+The port is opened exclusively: a driver that has it open (mega_hub_node.py on a sensor hub board) has to let
+go of it first.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ try:
     from PyQt6.QtCore import QRectF, Qt, QTimer
     from PyQt6.QtGui import QColor, QFont, QPainter, QPen
     from PyQt6.QtWidgets import (
-        QApplication, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QMainWindow, QMessageBox,
+        QApplication, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
         QPushButton, QTextEdit, QVBoxLayout, QWidget,
     )
 except ImportError as exc:  # pragma: no cover
@@ -56,8 +56,9 @@ STRINGS: Dict[str, tuple] = {
     "app_title": ("u-blox MAX-M10S GPS Console", "u-blox MAX-M10S GPS 控制台"),
     "how": ("Connected", "接法"),
     "how_direct": ("directly (USB serial adapter)", "直接接（USB 轉序列）"),
-    "how_hub": ("through a sensor hub board (both)", "經集線板（兩顆）"),
-    "how_no_hub": ("through a sensor hub board: mega_hub/tools/hub.py not found", "經集線板：找不到 mega_hub/tools/hub.py"),
+    "how_hub": ("on a sensor hub board's UARTs", "接在集線板的 UART"),
+    "how_no_hub": ("on a sensor hub board: mega_hub's hub.py not found", "接在集線板：找不到 mega_hub 的 hub.py"),
+    "uarts": ("UARTs", "UART"),
     "port": ("Port", "序列埠"), "baud": ("Baud", "鮑率"), "auto": ("auto", "自動"),
     "refresh": ("Refresh", "重新整理"), "connect": ("Connect", "連線"), "disconnect": ("Disconnect", "斷線"),
     "lang_btn": ("中文", "English"),
@@ -65,7 +66,7 @@ STRINGS: Dict[str, tuple] = {
     "conn_direct": ("{p} · {b} baud", "{p} · {b} baud"),
     "conn_hub": ("{p} · {v}", "{p} · {v}"),
     "hub_waiting": ("waiting for the board (about 2 s)", "等板子（約 2 s）"),
-    "gps_direct": ("GPS", "GPS"), "gps_up": ("GPS up", "GPS 上"), "gps_down": ("GPS down", "GPS 下"),
+    "gps_direct": ("GPS", "GPS"),
     "f_fix": ("Fix", "定位"), "f_sats": ("Satellites in the fix", "參與定位的衛星"),
     "f_pos": ("Latitude, longitude", "緯度、經度"), "f_height": ("Height", "高度"),
     "f_acc": ("Accuracy", "精度"), "f_speed": ("Speed, heading", "速度、方向"),
@@ -93,21 +94,21 @@ STRINGS: Dict[str, tuple] = {
                 "{g}{k}？它會丟掉定位再重新找（冷啟動會忘掉已知的衛星：在室外約 30 s 以上）。"),
     "confirm": ("Confirm", "確認"),
     "no_data": ("no data", "無資料"),
-    "note": ("Nothing here is saved on the GPS. On a sensor hub board, the board sets each GPS up in its RAM "
-             "(NAV-PVT 5 a second) at every start; connected directly, this window asks for NAV-PVT while the GPS "
-             "sends only NMEA.",
-             "這裡不會把設定存進 GPS。接在集線板上時，板子每次開機會把設定寫進 GPS 的 RAM（NAV-PVT 每秒 5 筆）；"
-             "直接接時，GPS 只送 NMEA，這個視窗會主動要 NAV-PVT。"),
-    "log_ready": ("Ready. With the robot stack running, release the board first: in its shell, devices, select it "
-                  "(arduino_mega), r (a takes it back).",
-                  "就緒。robot stack 在跑時，先放開板子：在 stack 的 shell 打 devices，選它（arduino_mega）按 r（用完按 a 接回來）。"),
+    "note": ("Nothing here is set or saved on the GPS. While it doesn't send NAV-PVT by itself (from the factory "
+             "it sends only NMEA), this window asks for it. On a sensor hub board the board only passes the bytes; "
+             "its driver (mega_hub_node.py with hub_gps.py) sets the GPS up in its RAM.",
+             "這裡不會改 GPS 的設定，也不會存。GPS 沒有自己送 NAV-PVT 時（出廠只送 NMEA），這個視窗會主動要。"
+             "接在集線板上時，板子只轉送 bytes；它的驅動（mega_hub_node.py 加 hub_gps.py）才會把設定寫進 GPS 的 RAM。"),
+    "log_ready": ("Ready. A driver that has the port open (mega_hub_node.py on a sensor hub board) has to let go "
+                  "of it first.",
+                  "就緒。有驅動開著序列埠時（集線板的 mega_hub_node.py），要先讓它放開。"),
     "log_connecting": ("Connecting to {p}…", "連線到 {p}…"),
     "log_listening": ("Listening for the GPS at each baud…", "在各個鮑率聽 GPS…"),
     "log_direct": ("{p}: a GPS at {b} baud", "{p}：{b} baud 有 GPS"),
     "log_hub": ("{p}: {v}", "{p}：{v}"),
     "log_disconnected": ("Disconnected", "已斷線"),
-    "log_port_busy": ("{p} is held by another program: the robot stack? In its shell: devices, select it, r.",
-                      "{p} 被別的程式佔用：robot stack？在它的 shell 打 devices，選它按 r。"),
+    "log_port_busy": ("{p} is held by another program (a driver such as mega_hub_node.py?): let it go first.",
+                      "{p} 被別的程式佔用（mega_hub_node.py 之類的驅動？）：先讓它放開。"),
     "log_lost": ("Link lost: {e}", "連線中斷：{e}"),
     "log_error": ("Error: {e}", "錯誤：{e}"),
     "log_start": ("{g}: {k} sent", "{g}：已送出{k}"),
@@ -274,7 +275,8 @@ class MainWindow(QMainWindow):
         outer = QVBoxLayout(root)
         outer.addLayout(self._build_topbar())
         row = QHBoxLayout()
-        self.panels = [GpsPanel(self), GpsPanel(self)]
+        self.panels = [GpsPanel(self), GpsPanel(self), GpsPanel(self)]
+        self.hub_gps = []               # ublox.HubGps while connected through a board
         for p in self.panels:
             row.addWidget(p, 1)
         outer.addLayout(row, 1)
@@ -322,6 +324,12 @@ class MainWindow(QMainWindow):
         self.baud_box = QComboBox()
         self.baud_box.addItems([""] + [str(b) for b in ublox.BAUDS])
         bar.addWidget(self.baud_box)
+        self.lbl_uarts = QLabel()
+        bar.addWidget(self.lbl_uarts)
+        self.uarts_edit = QLineEdit("1,2")
+        self.uarts_edit.setMaximumWidth(70)
+        self.uarts_edit.editingFinished.connect(self._how_changed)
+        bar.addWidget(self.uarts_edit)
         self.btn_refresh = QPushButton()
         self.btn_refresh.clicked.connect(self.refresh_ports)
         bar.addWidget(self.btn_refresh)
@@ -347,12 +355,21 @@ class MainWindow(QMainWindow):
             self.disconnect_()
             self.update_conn()
         hub = self.via_hub()
-        self.baud_box.setEnabled(not hub)
-        self.panels[1].setVisible(hub)
-        self.panels[0].title_key = "gps_up" if hub else "gps_direct"
-        self.panels[1].title_key = "gps_down"
-        for p in self.panels:
+        self.lbl_uarts.setVisible(hub)
+        self.uarts_edit.setVisible(hub)
+        uarts = self.uarts() if hub else [None]
+        for k, p in enumerate(self.panels):
+            p.setVisible(k < len(uarts))
+            p.title_key = f"Serial{uarts[k]}" if hub and k < len(uarts) else "gps_direct"
             p.retranslate()
+
+    def uarts(self):
+        """The UARTs typed in (1-3, up to three), in that order."""
+        out = []
+        for part in self.uarts_edit.text().replace(" ", "").split(","):
+            if part.isdigit() and 1 <= int(part) <= 3 and int(part) not in out:
+                out.append(int(part))
+        return out[:3] or [1]
 
     # ---------------- language
     def toggle_language(self):
@@ -367,6 +384,7 @@ class MainWindow(QMainWindow):
         self.how_box.setItemText(1, tr("how_hub") if self.hub else tr("how_no_hub"))
         self.lbl_port.setText(tr("port"))
         self.lbl_baud.setText(tr("baud"))
+        self.lbl_uarts.setText(tr("uarts"))
         self.baud_box.setItemText(0, tr("auto"))
         self.btn_refresh.setText(tr("refresh"))
         self.btn_lang.setText(tr("lang_btn"))
@@ -401,6 +419,9 @@ class MainWindow(QMainWindow):
     def disconnect_(self):
         for p in self.panels:
             p.source = None
+        for g in self.hub_gps:
+            g.close()
+        self.hub_gps = []
         if self.link:
             self.link.close()
         if self.direct:
@@ -421,11 +442,14 @@ class MainWindow(QMainWindow):
             if self.via_hub():
                 if not self.hub:
                     return
+                self._how_changed()
+                baud = int(self.baud_box.currentText()) if self.baud_box.currentIndex() > 0 else 38400
                 self.link = self.hub.Link()
+                self.hub_gps = [ublox.HubGps(self.link, uart, baud) for uart in self.uarts()]
+                for panel, gps in zip(self.panels, self.hub_gps):
+                    panel.source = gps
                 self.link.open(port)
                 self._hub_logged = self._hub_asked = False
-                self.panels[0].source = ublox.HubGps(self.link, 0)
-                self.panels[1].source = ublox.HubGps(self.link, 1)
             else:
                 baud = int(self.baud_box.currentText()) if self.baud_box.currentIndex() > 0 else 0
                 if not baud:
@@ -461,7 +485,7 @@ class MainWindow(QMainWindow):
         if (self.link and self.link.is_open and not self.link.version and not self._hub_asked and
                 time.monotonic() - self.link.opened_at > 3.0):
             self._hub_asked = True              # its start-up version went missing (or it didn't restart)
-            self.link.send(self.hub.CMD_VERSION, self.hub.BOARD)
+            self.link.ask_version()
         if self.link and self.link.is_open and self.link.version and not self._hub_logged:
             self._hub_logged = True
             self.log(tr("log_hub", p=self.link.port, v=self.link.version[1]))
@@ -484,8 +508,10 @@ def main():
     ap = argparse.ArgumentParser(description="u-blox MAX-M10S GPS console")
     ap.add_argument("--lang", choices=["en", "zh"], default="en", help="startup language (default: en)")
     ap.add_argument("--port", default="", help="connect to this port at start")
-    ap.add_argument("--hub", action="store_true", help="the port is a sensor hub board's (both GPS)")
-    ap.add_argument("--baud", type=int, default=0, help="direct: this baud (default: found by listening)")
+    ap.add_argument("--hub", action="store_true", help="the port is a sensor hub board's")
+    ap.add_argument("--uarts", default="", help="on a board: the GPS's UARTs, e.g. 1,2 (default 1,2)")
+    ap.add_argument("--baud", type=int, default=0,
+                    help="the GPS's baud (default: direct, found by listening; on a board, 38400)")
     args, qt_args = ap.parse_known_args()
     LANG = ZH if args.lang == "zh" else EN
     app = QApplication([sys.argv[0]] + qt_args)
@@ -498,8 +524,11 @@ def main():
         except Exception:
             pass
     sys.excepthook = on_unhandled
+    if args.uarts:
+        window.uarts_edit.setText(args.uarts)
     if args.hub:
         window.how_box.setCurrentIndex(1)
+    window._how_changed()
     if args.baud:
         i = window.baud_box.findText(str(args.baud))
         if i >= 0:

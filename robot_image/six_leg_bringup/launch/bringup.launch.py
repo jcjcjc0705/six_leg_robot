@@ -14,7 +14,7 @@ imu_model_node turns the body's state into the IMU every 2 steps (100 Hz). With 
 scene.usda neither has anything to do.
 
 On real hardware the devices are the limbs' USB2CAN adapters (/dev/six_leg/can_<limb>), the IMU
-(/dev/six_leg/imu) and the two LiDARs (/dev/six_leg/lidar_up, lidar_down), named with robot_image/hardware/udev/usb_names.py (six_leg_devices.py). It prints
+(/dev/six_leg/imu) and the two LiDARs (/dev/six_leg/lidar_up, lidar_down), named with `robot.sh usb_names` (six_leg_devices.py). It prints
 a table of them at start. devices:=auto (default) leaves out a limb whose adapter isn't plugged in,
 with its wheel or gripper, and the IMU if it's missing (imu:=auto); devices:=all refuses to start
 when anything the joints (or imu) ask for is missing. imu:=true always requires the IMU, imu:=false
@@ -23,7 +23,7 @@ namespace of its name: /lidar_up/scan, /lidar_down/scan (sensor_msgs/LaserScan, 
 lidar_down (urdf/six_leg.urdf.xacro). scripts/driver_port.py runs it (node lidar_port), holding the
 port locked, and restarts it 2 s after it exits; device_tui's r lets go of the port for tmini_ui.py.
 lidar:=true requires both, lidar:=false starts neither. Each RealSense D455 present (by the serials
-in realsense_d455/config/cameras.yaml) gets a realsense2_camera node (realsense_d455's d455.yaml)
+in six_leg_bringup/config/cameras.yaml) gets a realsense2_camera node (realsense_d455's d455.yaml)
 named after it, under driver_port.py (node camera_port in its namespace): /camera_front/color/image_raw,
 /camera_front/depth/image_rect_raw, their camera_info and compressed images, frames camera_front_link
 and the optical frames the driver publishes from it; driver_port.py restarts the driver when no
@@ -32,8 +32,9 @@ color/camera_info comes in 30 s after it starts; camera:= like lidar:=. Each SEN
 (node tof_port): /tof_down_left/depth/image_raw (16UC1, mm), its camera_info and /tof_down_left/points,
 in frame tof_down_left_optical_frame; tof:= like lidar:=. The Arduino Mega (/dev/six_leg/arduino_mega)
 gets mega_hub's mega_hub_node.py, named arduino_mega, under driver_port.py (node mega_port in
-/arduino_mega): /gps_up/fix and /gps_down/fix (sensor_msgs/NavSatFix, 5 Hz), /ir_lf/range ... /ir_arm_r/range
-(sensor_msgs/Range, 100 Hz), each in the frame of its name, and /arduino_mega/ir_voltages; mega:= like
+/arduino_mega), with what is wired to it in this package's config/mega_hub.yaml (each sensor a plugin from its
+package): /gps_up/fix and /gps_down/fix (sensor_msgs/NavSatFix, 5 Hz), /ir_lf/range ... /ir_arm_r/range
+(sensor_msgs/Range, 100 Hz), each in the frame of its name, and /arduino_mega/ir/voltages; mega:= like
 lidar:=. With LiDARs, cameras, ToFs or the Mega but no limb and no IMU there is no ros2_control device,
 so no controller_manager either: robot_state_publisher (their frames), the sensors' drivers,
 state_monitor and rosbridge.
@@ -112,7 +113,7 @@ ARGUMENTS = [
     ('models', '/models', 'hardware:=isaac: directory of the motor model packages (actuator_model/models)'),
     ('devices', 'auto', 'hardware:=real: auto = leave out what is not plugged in; all = refuse to start'),
     ('imu', 'auto', 'hardware:=real: the CMP10A IMU; auto = as devices says, true or false'),
-    ('port_imu', IMU_PORT, 'the IMU serial port (robot_image/hardware/udev/usb_names.py)'),
+    ('port_imu', IMU_PORT, 'the IMU serial port (`robot.sh usb_names`)'),
     ('imu_axes', 'x y z', 'the IMU axis along base_link x, y and z (cmp10a_imu_hardware README)'),
     ('lidar', 'auto', 'hardware:=real: the two T-mini Plus LiDARs; auto = as devices says, true or false'),
     ('camera', 'auto', 'hardware:=real: the two RealSense D455; auto = as devices says, true or false'),
@@ -188,8 +189,7 @@ def launch_setup(context):
         plan = resolve(joints, arg('devices').lower(), arg('imu').lower(), ports, arg('port_imu'),
                        arg('lidar').lower(), {n: arg(f'port_{n}') for n in LIDARS},
                        camera=arg('camera').lower(), tof=arg('tof').lower(), mega=arg('mega').lower(),
-                       cameras=load_cameras(os.path.join(get_package_share_directory('realsense_d455'),
-                                                         'config', 'cameras.yaml')))
+                       cameras=load_cameras(os.path.join(share, 'config', 'cameras.yaml')))
         joints, imu, lidars, cameras, tofs, mega = (plan.joints, plan.imu, plan.lidars, plan.cameras, plan.tofs,
                                                     plan.mega)
         cm = plan.ros2_control
@@ -260,7 +260,7 @@ def launch_setup(context):
                     respawn=True, respawn_delay=2.0, output='both')
     if lidars:
         # The port locked first (the SDK doesn't), then the driver with the shared settings and then
-        # the LiDAR's own.
+        # the LiDAR's own (this package's config/lidar_<name>.yaml).
         config = os.path.join(get_package_share_directory('ydlidar_tmini_plus'), 'config')
         exe = os.path.join(get_package_prefix('ydlidar_ros2_driver'), 'lib', 'ydlidar_ros2_driver',
                            'ydlidar_ros2_driver_node')
@@ -268,7 +268,7 @@ def launch_setup(context):
             extra.append(driver('lidar_port', name, [
                 exe, '--ros-args', '-r', '__node:=ydlidar', '-r', f'__ns:={under(name)}',
                 '--params-file', os.path.join(config, 'tmini_plus.yaml'),
-                '--params-file', os.path.join(config, f'{name}.yaml'),
+                '--params-file', os.path.join(share, 'config', f'{name}.yaml'),
                 '-p', f'port:={port}', '-p', f'frame_id:={name}'], lock=port))
     scans = [f'{under(name)}/scan' for name, _ in lidars]
     if cameras:
@@ -294,11 +294,11 @@ def launch_setup(context):
                 '--params-file', a010, '-p', f'port:={port}', '-p', f'frame_id:={name}_optical_frame']))
     if mega:
         # mega_hub_node.py opens its port exclusively itself, so driver_port doesn't lock it.
-        cfg = os.path.join(get_package_share_directory('mega_hub'), 'config', 'mega_hub.yaml')
+        cfg = os.path.join(share, 'config', 'mega_hub.yaml')        # what is wired to it, the IR calibration
         exe = os.path.join(get_package_prefix('mega_hub'), 'lib', 'mega_hub', 'mega_hub_node.py')
         extra.append(driver('mega_port', MEGA, [
             exe, '--ros-args', '-r', f'__node:={MEGA}', '-r', f'__ns:=/{namespace}' if namespace else '__ns:=/',
-            '--params-file', cfg, '-p', f'port:={mega}', '-p', f'gps_names:={GPS}', '-p', f'ir_names:={IRS}']))
+            '--params-file', cfg, '-p', f'port:={mega}']))
     if imu:
         # imu_sensor_broadcaster publishes on its own ~/imu; the stack's IMU is <namespace>/imu.
         base = f'/{namespace}' if namespace else ''

@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""One SEN0581 (Sipeed MaixSense-A010) 3D ToF as ROS 2 topics; bringup.launch.py starts one per ToF,
-named after it, under six_leg_bringup's driver_port.py.
+"""One SEN0581 (Sipeed MaixSense-A010) 3D ToF as ROS 2 topics; one node per ToF, best named after it.
 
-    ros2 run sen0581_tof a010_node.py --ros-args -r __node:=tof_down_left -p port:=/dev/six_leg/tof_down_left \\
-        -p frame_id:=tof_down_left_optical_frame --params-file .../a010.yaml
+    ros2 run sen0581_tof a010_node.py --ros-args -r __node:=tof_front -p port:=/dev/ttyUSB0 \\
+        -p frame_id:=tof_front_optical_frame --params-file .../a010.yaml
 
 Topics (private, so /<name>/...):
   ~/depth/image_raw    sensor_msgs/Image 16UC1, mm (0: no distance)
@@ -25,7 +24,7 @@ module sends far fewer frames, README); the module keeps these until it loses po
 sends at its own pace (about 15/s) and sends the latest frame again when FPS gives it no new one:
 only the first of each frame id is published, FPS frames a second. When the port goes away or no
 new frame comes for 3 s it closes it and tries again every 2 s. On exit it turns the USB output and
-ISP off: the IR stops (less power and heat while the stack is down); the next start turns it on.
+ISP off: the IR stops (less power and heat while no driver runs); the next start turns it on.
 """
 import os
 import sys
