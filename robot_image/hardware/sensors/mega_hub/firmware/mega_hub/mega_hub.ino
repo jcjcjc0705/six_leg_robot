@@ -5,7 +5,8 @@
 //   GPS down  Serial1: RX1 D19 <- its T; TX1 D18 -> 1.5 k / 2.2 k divider -> its R    38400 baud
 //   IR x 6    A0-A5 <- each GP2Y0A02YK0F's Vo
 //
-// Packets (protocol 1):
+// Packets (protocol 2, the sensor hub protocol: another board that speaks it works with the same AIPC node and
+// tools):
 //
 //   AA 55 | type u8 | source u8 | seq u16 | t_us u64 | len u16 | payload | crc u16
 //
@@ -15,7 +16,8 @@
 //   type 1  version  source 255   protocol u8, then "mega_hub <version> <build time>"
 //   type 2  status   source 255   once a second (Status below)
 //   type 16 GPS      source 0, 1  one whole UBX frame, checksum checked (0 up, 1 down)
-//   type 32 IR       source 2     seq u8, then 6 x u16 raw ADC (A0-A5, 0-1023 of the 5 V supply)
+//   type 32 IR       source 2     seq u8, then 6 x u16 millivolts (A0-A5): a board's own ADC (resolution,
+//                                 reference) stays in its firmware
 //
 // Commands from the AIPC: AA 55 | cmd u8 | target u8 | len u16 | payload | crc u16 (crc over cmd..payload,
 // len up to 256): 0x80 to GPS 0 or 1 sends the payload out on that GPS's UART as it is; 0x81 asks for the
@@ -23,7 +25,7 @@
 //
 // A GPS byte is timed when the loop reads it, less the bytes still waiting behind it (260 us each at
 // 38400 baud). The IR inputs are read every 5 ms; each value sent is the median of its last 3 reads, which
-// drops the one read taken while a sensor's output was changing, and goes out every 10 ms.
+// drops the one read taken while a sensor's output was changing, in mV, and goes out every 10 ms.
 //
 // The GPS are set up in their RAM (UBX only, NAV-PVT every 200 ms) 1 s after the start, and again every 3 s
 // while one sends no NAV-PVT: unplugged, restarted, or its RX still off. While the Mega restarts its TX pins
@@ -34,8 +36,8 @@
 // with a version packet.
 #include <util/crc16.h>
 
-#define FW_VERSION "0.1.0"
-const uint8_t PROTOCOL = 1;
+#define FW_VERSION "0.2.0"
+const uint8_t PROTOCOL = 2;
 const unsigned long USB_BAUD = 500000;
 const unsigned long GPS_BAUD = 38400;
 const uint32_t BYTE_US = 10000000UL / GPS_BAUD;      // one byte on the GPS UART: 10 bits
@@ -44,7 +46,8 @@ const uint32_t GPS_FIRST_CONFIG_US = 1000000;
 const uint32_t GPS_SILENT_US = 3000000;              // no NAV-PVT for this long: set the GPS up again
 const uint32_t SAMPLE_US = 5000;                     // IR reads: 200 a second
 const uint32_t IR_FRAME_US = 10000;                  // IR packets: 100 a second
-const uint16_t UBX_MAX = 512;                        // the longest UBX frame kept (NAV-PVT 100, MON-VER ~230)
+const uint16_t UBX_MAX = 512;
+const uint32_t ADC_MV = 5000;                        // the ADC's reference: the Mega's 5 V supply (mV), 1023 at it                        // the longest UBX frame kept (NAV-PVT 100, MON-VER ~230)
 
 enum { SRC_GPS_UP = 0, SRC_GPS_DOWN = 1, SRC_IR = 2, N_SRC = 3, SRC_BOARD = 255 };
 enum { PKT_VERSION = 1, PKT_STATUS = 2, PKT_GPS = 16, PKT_IR = 32 };
@@ -277,8 +280,9 @@ static void ir_send(uint64_t now) {
   p[0] = ir_seq++;
   for (uint8_t i = 0; i < 6; i++) {
     uint16_t v = median3(ir_reads[i][0], ir_reads[i][1], ir_reads[i][2]);
-    p[1 + 2 * i] = (uint8_t)v;
-    p[2 + 2 * i] = (uint8_t)(v >> 8);
+    uint16_t mv = (uint16_t)((uint32_t)v * ADC_MV / 1023);
+    p[1 + 2 * i] = (uint8_t)mv;
+    p[2 + 2 * i] = (uint8_t)(mv >> 8);
   }
   send_packet(PKT_IR, SRC_IR, ir_t, p, sizeof p);
   ir_frames++;

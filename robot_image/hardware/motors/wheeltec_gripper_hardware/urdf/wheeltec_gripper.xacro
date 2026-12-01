@@ -12,7 +12,7 @@
 
   <!-- hardware: real (this plugin), mock (mock_components/GenericSystem), or a simulator. -->
   <xacro:macro name="wheeltec_gripper_hardware"
-               params="hardware transport port speed:=20.0 feedback_timeout:=0.3 max_frame_rate:=50">
+               params="hardware transport port speed:=20.0 feedback_timeout:=1.0 max_frame_rate:=10">
     <xacro:if value="${hardware == 'real'}">
       <hardware>
         <plugin>wheeltec_gripper_hardware/WheeltecGripperSystem</plugin>

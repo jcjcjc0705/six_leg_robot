@@ -13,7 +13,7 @@
   <!-- hardware: real (this plugin), mock (mock_components/GenericSystem), or a simulator.
        current_loop_bandwidth: the current-loop bandwidth (register I_BW) every motor must have;
        empty: not checked. -->
-  <xacro:macro name="damiao_hardware" params="hardware transport port feedback_timeout:=0.1 current_loop_bandwidth:=''">
+  <xacro:macro name="damiao_hardware" params="hardware transport port feedback_timeout:=1.0 current_loop_bandwidth:=''">
     <xacro:if value="${hardware == 'real'}">
       <hardware>
         <plugin>damiao_hardware/DamiaoSystem</plugin>

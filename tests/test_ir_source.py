@@ -1,0 +1,27 @@
+"""robot_image/hardware/sensors/gp2y0a02_ir/tools/ir_source.py: a board's printed numbers as voltages."""
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'robot_image', 'hardware', 'sensors', 'gp2y0a02_ir',
+                                'tools'))
+import ir_cal  # noqa: E402
+import ir_source  # noqa: E402
+
+
+def test_parse_line_units():
+    assert ir_source.parse_line('0.25 2.4 1.30\r\n', 'V') == [0.25, 2.4, 1.3]
+    assert ir_source.parse_line('250,2400', 'mV') == [0.25, 2.4]
+    assert ir_source.parse_line('A1023 0 512', '1023@5V') == pytest.approx([5.0, 0.0, 512 * 5 / 1023])
+    assert ir_source.parse_line('4095\t2048', '4095@3.3V') == pytest.approx([3.3, 2048 * 3.3 / 4095])
+    assert ir_source.parse_line('1 2 3 4 5 6 7 8', 'V') == [1, 2, 3, 4, 5, 6]          # up to six
+    assert ir_source.parse_line('ready\n', 'V') is None
+
+
+def test_calibration_file_of_its_own(tmp_path):
+    path = str(tmp_path / 'config' / 'ir_calibration.yaml')
+    assert ir_cal.read_config(path) == ([ir_cal.DEFAULT[0]] * 6, [ir_cal.DEFAULT[1]] * 6)   # not there yet
+    ir_cal.write_config(path, 0, 0.5, 1.2)
+    scales, exponents = ir_cal.read_config(path)
+    assert scales[0] == 0.5 and exponents[0] == 1.2 and scales[1:] == [ir_cal.DEFAULT[0]] * 5

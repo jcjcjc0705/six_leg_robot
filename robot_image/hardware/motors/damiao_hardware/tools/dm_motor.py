@@ -143,9 +143,9 @@ class Reg(IntEnum):
     """Register addresses, from the DMTool manual register table."""
     UV_Value = 0x00       # 低壓保護值
     KT_Value = 0x01       # 扭矩係數，參數辨識準確時設 0 表示用辨識值
-    OT_Value = 0x02       # 過溫保護值，標幺值 0~1 而非安培
-    ACC = 0x04            # 加速保護值
-    OC_Value = 0x03       # 過流度
+    OT_Value = 0x02       # 過溫保護值
+    OC_Value = 0x03       # 過流保護值，標幺值 0~1 而非安培
+    ACC = 0x04            # 加速度
     DEC = 0x05            # 減速度，必須為負值
     MAX_SPD = 0x06        # 最大速度，轉子側（減速前）
     MST_ID = 0x07         # 反饋幀 ID，官方要求不可設 0

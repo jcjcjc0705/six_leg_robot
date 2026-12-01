@@ -133,7 +133,7 @@ class MegaHubNode(Node):
         self.mega_clock.add(arrival, p.t_us)
         stamp = Time(nanoseconds=self.mega_clock.host_ns(p.t_us)).to_msg()
         if p.type == hub.IR and p.source == hub.IR_SOURCE:
-            self.publish_ir(hub.ir(p.payload)['adc'], stamp)
+            self.publish_ir(hub.ir(p.payload)['volts'], stamp)
         elif p.type == hub.GPS and p.source in (hub.GPS_UP, hub.GPS_DOWN):
             pvt = hub.nav_pvt(p.payload)
             if pvt:
@@ -152,8 +152,7 @@ class MegaHubNode(Node):
         msg.header.stamp, msg.header.frame_id = stamp, self.gps_names[which]
         self.pub_fix[which].publish(msg)
 
-    def publish_ir(self, adc, stamp):
-        volts = [v * hub.IR_VOLTS for v in adc]
+    def publish_ir(self, volts, stamp):
         for i, v in enumerate(volts):
             msg = Range(radiation_type=Range.INFRARED, field_of_view=self.fov, min_range=self.min_range,
                         max_range=self.max_range,

@@ -12,7 +12,7 @@
 
   <!-- hardware: real (this plugin), mock (mock_components/GenericSystem), or a simulator. -->
   <xacro:macro name="oid_wheel_hardware"
-               params="hardware transport port feedback_timeout:=0.2 heartbeat_period:=0.05 max_frame_rate:=100">
+               params="hardware transport port feedback_timeout:=1.0 heartbeat_period:=0.05 max_frame_rate:=100">
     <xacro:if value="${hardware == 'real'}">
       <hardware>
         <plugin>oid_wheel_hardware/OidWheelSystem</plugin>

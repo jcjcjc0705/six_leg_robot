@@ -154,7 +154,7 @@ CallbackReturn WheeltecGripperSystem::on_configure(const rclcpp_lifecycle::State
     Replies r;
     // It answers in a few ms. Short tries: controller_manager's loop waits while a component
     // configures, so a gripper that doesn't answer must not stall the other devices for long (a DM
-    // limb times out after 0.1 s): 3 x 36 ms at most.
+    // limb times out after 1 s): 3 x 36 ms at most.
     for (int attempt = 0; attempt < 3 && !answered; ++attempt) {
       bus_->send(query_frame(g->address));
       for (int i = 0; i < 18 && !answered; ++i) {

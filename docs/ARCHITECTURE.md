@@ -89,7 +89,7 @@
 
 實機 CAN 選 100 Hz 的原因：MIT 的 PD 在驅動器裡計算，CAN 只負責送目標和讀回授，不需要跟物理步一樣快。controller_manager 以 100 Hz 呼叫各硬體 plugin：`write()` 每顆馬達送一幀、不等回覆，回授由 USB2CAN 的接收執行緒收好，`read()` 取最新一筆；policy 每 20 ms 取最新的狀態，算出的目標在下一個週期送出。測試台（2 顆 10010 加 1 個輪子）在 100–1000 Hz 都沒有 overrun，提高頻率只受匯流排負載限制。觀測的延遲最多約一個 CAN 週期（10 ms），訓練時延遲的隨機化要涵蓋這個範圍。
 
-CAN 匯流排的負載：每顆 DM 每個週期 2 幀（指令和回授），輪子約 2 幀，夾爪只低頻查詢，可以忽略；1 Mbps 下每幀約 0.12 ms。每一肢一條匯流排（見 5.6），一肢 4 顆 DM 加末端約 10 幀，100 Hz 時約 12%，200 Hz 也只有約 24%。負載要留在 50–60% 以下，因為讀參數、心跳和錯誤重送也會佔用。達妙 USB2CAN 實測每秒 6000 幀（約 70%）都能收到；匯流排滿載時，多出來的幀會直接被丟掉，不會回報錯誤，所以硬體 plugin 自己檢查每顆馬達的回授有沒有逾時（DM 0.1 s、輪子 0.2 s），逾時就讓 controller_manager 停掉那個 component。另一個實測限制：同一個 USB2CAN 上一次連送多幀給 OID 輪子驅動器、同時又有 DM 的流量時，轉接器會進入慢速模式（約 150 幀/秒、回覆每 48 ms 一批），要斷電才恢復；輪子的 plugin 因此每個週期只送一幀，轉速約 50 Hz 更新、位置約 12.5 Hz。
+CAN 匯流排的負載：每顆 DM 每個週期 2 幀（指令和回授），輪子約 2 幀，夾爪每秒最多 10 幀，可以忽略；1 Mbps 下每幀約 0.12 ms。每一肢一條匯流排（見 5.6），一肢 4 顆 DM 加末端約 10 幀，100 Hz 時約 12%，200 Hz 也只有約 24%。負載要留在 50–60% 以下，因為讀參數、心跳和錯誤重送也會佔用。達妙 USB2CAN 實測每秒 6000 幀（約 70%）都能收到；匯流排滿載時，多出來的幀會直接被丟掉，不會回報錯誤，所以硬體 plugin 自己檢查每顆馬達的回授有沒有逾時（DM、輪子、夾爪都是 1 s），逾時就讓 controller_manager 停掉那個 component。轉接器在流量大時，回授會一批批延遲才送到：一肢 4 顆 DM 加夾爪時，每秒好幾次 40–60 ms，偶爾超過 100 ms，流量越大越多。這跟 CAN 線、終端電阻、USB 孔都無關（2026-12-01，左手的轉接器，一顆一顆、停掉同一個 USB 控制器上的 ToF 和 LiDAR 比較過）。DM 原本的 0.1 s 會把它誤判成斷線，所以 DM、輪子、夾爪都改成 1 s。另一個實測限制：同一個 USB2CAN 上一次連送多幀給 OID 輪子驅動器、同時又有 DM 的流量時，轉接器會進入慢速模式（約 150 幀/秒、回覆每 48 ms 一批），要斷電才恢復；輪子的 plugin 因此每個週期只送一幀，轉速約 50 Hz 更新、位置約 12.5 Hz。
 
 ### 4.5 ROS 慣例
 
@@ -954,7 +954,7 @@ AIPC USB 3 ── 感測器 hub（有電源、Multi-TT）─┬─ IMU CMP10A（
 AIPC USB 2.0 ── CAN hub（Multi-TT）── USB2CAN ×6（5.6）
 ```
 
-- **只有本來沒有 USB 的小感測器集中到 Mega。** GPS（UART）和紅外線（類比）資料少、慢一點沒關係，由 Arduino Mega 用自己的時鐘標時間，整理成一個封包串經它的 USB 送給 AIPC，省下轉接器和 USB 裝置。韌體和 AIPC 端的 `mega_hub_node.py` 放在 `hardware/sensors/mega_hub`：它發布 `/gps_up/fix`、`/gps_down/fix`（NavSatFix）和 `/ir_<肢>/range`（Range），stamp 換到 AIPC 的時鐘（Mega 的時鐘慢 0.65%，用最近 30 s 擬合偏差和漂移）。
+- **只有本來沒有 USB 的小感測器集中到 Mega。** GPS（UART）和紅外線（類比）資料少、慢一點沒關係，由 Arduino Mega 用自己的時鐘標時間，整理成一個封包串經它的 USB 送給 AIPC，省下轉接器和 USB 裝置。韌體和 AIPC 端的 `mega_hub_node.py` 放在 `hardware/sensors/mega_hub`。它們之間的 sensor hub 協定不綁 Mega（紅外線以 mV 送，板子的 ADC 細節留在韌體），換集線板時只要新韌體講同一套協定，node 和工具都不用改。node 發布 `/gps_up/fix`、`/gps_down/fix`（NavSatFix）和 `/ir_<肢>/range`（Range），stamp 換到 AIPC 的時鐘（Mega 的時鐘慢 0.65%，用最近 30 s 擬合偏差和漂移）。
 - **其他的各自走 USB：**
   - IMU 是 policy 一定要有的輸入，要最短的路徑，也不能因為 Mega 當機一起斷；裝了金屬殼也只能用 USB。
   - ToF 每顆 100×100 深度圖，每秒 10 幀；模組照自己的速度每秒送約 15 幀（沒有新的就重送，約 150 kB；小螢幕輸出要關掉，否則只送得出約 7 幀），4 顆約 4.8 Mbps，Mega 跟 AIPC 之間（USB 轉序列，500 kbaud）裝不下，大資料也會擋住小資料。驅動是自己寫的 `a010_node.py`（`hardware/sensors/sen0581_tof`），發布深度影像和點雲，同樣由 `driver_port.py`（node `tof_port`）啟動。

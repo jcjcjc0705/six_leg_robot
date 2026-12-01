@@ -23,7 +23,7 @@ def test_crc16_is_ccitt_false():
 
 
 def test_reader_skips_noise_and_bad_crc_across_reads():
-    good = packet(hub.IR, hub.IR_SOURCE, 7, 123456, struct.pack('<B6H', 3, 0, 1, 2, 3, 1022, 1023))
+    good = packet(hub.IR, hub.IR_SOURCE, 7, 123456, struct.pack('<B6H', 3, 0, 1, 250, 2400, 4999, 5000))
     bad = bytearray(good)
     bad[-1] ^= 0xFF
     r = hub.Reader()
@@ -31,7 +31,7 @@ def test_reader_skips_noise_and_bad_crc_across_reads():
     assert len(out) == 1 and r.crc_errors == 1
     p = out[0]
     assert (p.type, p.source, p.seq, p.t_us) == (hub.IR, hub.IR_SOURCE, 7, 123456)
-    assert hub.ir(p.payload) == {'seq': 3, 'adc': [0, 1, 2, 3, 1022, 1023]}
+    assert hub.ir(p.payload) == {'seq': 3, 'volts': [0.0, 0.001, 0.25, 2.4, 4.999, 5.0]}      # sent in mV
 
 
 def test_command():
@@ -91,3 +91,4 @@ def test_nav_pvt_to_navsat():
         f = hub.navsat(hub.nav_pvt(frame))
         assert f['status'] == -1 and math.isnan(f['latitude'])
     assert hub.nav_pvt(hub.ubx(0x0A, 0x04, b'')) is None          # not NAV-PVT
+

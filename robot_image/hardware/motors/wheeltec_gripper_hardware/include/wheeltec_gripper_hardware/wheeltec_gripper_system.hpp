@@ -26,8 +26,8 @@ namespace wheeltec_gripper_hardware
  *   port                the board's port (required)
  *   transport.<key>     passed to the transport as <key>
  *   speed               motor speed of every move, rad/s (20; the firmware allows 0.1-42)
- *   feedback_timeout    seconds without a status reply before read() fails (0.3)
- *   max_frame_rate      frames per second sent to each gripper, whatever the control rate (50)
+ *   feedback_timeout    seconds without a status reply before read() fails (1.0)
+ *   max_frame_rate      frames per second sent to each gripper, whatever the control rate (10)
  * <joint> params:
  *   can_id              the gripper's address = CAN ID of its commands, 1-18 (required)
  *   open_position       fully open, rad of the gripper motor (0.349 = 20 deg, the firmware's end)
@@ -116,8 +116,8 @@ private:
   std::string transport_, port_;
   hw_transport::Params transport_params_;
   double speed_ = 20.0;
-  double feedback_timeout_ = 0.3;
-  double max_frame_rate_ = 50.0;
+  double feedback_timeout_ = 1.0;
+  double max_frame_rate_ = 10.0;
 
   std::shared_ptr<hw_transport::CanBus> bus_;
   hw_transport::CanBus::SubscriptionId subscription_ = 0;

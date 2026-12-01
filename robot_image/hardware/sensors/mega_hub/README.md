@@ -54,10 +54,12 @@ cd ~/Desktop/screamlab/six_leg_robot/robot_image/hardware/sensors/mega_hub/firmw
 - **時間**：Mega 開機後的 µs（`micros()`，4 µs 一格，延伸成 64 bit）。
   - GPS 的 byte 在主迴圈讀出時記時間，再減去緩衝區裡排在它後面的 byte 數 × 260 µs（38400 baud 一個 byte）。一幀的時間是它第一個 byte 進來的時間。
   - 紅外線的時間是最新一次讀取的時間。
-- **紅外線**：每 5 ms 讀一次 A0–A5，每路取最近 3 次的中位數，去掉感測器換值時不穩的那一次。每 10 ms 送一包原始 ADC 值，換算成距離在 AIPC。
+- **紅外線**：每 5 ms 讀一次 A0–A5，每路取最近 3 次的中位數，去掉感測器換值時不穩的那一次。每 10 ms 送一包，換成 mV 再送（以 Mega 的 5 V 當參考）；換算成距離在 AIPC。
 - **USB**：500000 baud。送給 GPS 的指令先放進各自的佇列，每圈只寫 UART 輸出緩衝放得下的量，不會卡住主迴圈。GPS 的輸入緩衝是 64 bytes，可以撐約 16 ms。
 
-### 封包格式
+### 封包格式（sensor hub 協定，版本 2）
+
+這套協定不是 Mega 專用的：換一塊集線板，只要它的韌體講同一套協定，AIPC 的 node 和 GPS、紅外線、板子的工具都不用改。所以每塊板子自己的事（ADC 的解析度、參考電壓）都留在韌體裡，送出來的紅外線已經是 mV。版本 1 送的是 Mega 的原始 10-bit ADC 值，node 和工具只收版本 2。
 
 Mega → AIPC：
 
@@ -72,10 +74,10 @@ AA 55 | type u8 | source u8 | seq u16 | t_us u64 | len u16 | payload | crc u16
 
 | type | source | payload |
 |---|---|---|
-| 1 版本 | 255 Mega | 協定版本 u8，加文字 `mega_hub <版本> <編譯時間>`；開機時和收到 0x81 時送 |
-| 2 狀態 | 255 Mega | 每秒一次，內容見下面 |
+| 1 版本 | 255 板子 | 協定版本 u8，加文字，例如 `mega_hub 0.2.0 <編譯時間>`；開機時和收到 0x81 時送 |
+| 2 狀態 | 255 板子 | 每秒一次，內容見下面 |
 | 16 GPS | 0 上、1 下 | 一整個 UBX 幀（`B5 62` 到 checksum） |
-| 32 紅外線 | 2 | 序號 u8，加 6 個 u16 原始 ADC（0–1023，5 V 參考，A0–A5） |
+| 32 紅外線 | 2 | 序號 u8，加 6 個 u16 電壓（mV，A0–A5） |
 
 狀態封包的內容：
 - 開頭：協定版本 u8、開機時間 ms u32。
@@ -94,9 +96,20 @@ AIPC → Mega：`AA 55 | cmd u8 | target u8 | len u16 | payload | crc u16`（crc
 - `0x80` 轉送給 GPS（target 0、1）：payload 原封不動寫到那顆 GPS 的 UART，例如 UBX 的查詢或設定。
 - `0x81` 要版本。
 
-### 檢查工具（`tools/hub.py`）
+### 工具（`tools/`）
 
-AIPC 端 driver 要用的解析（`Reader`、`command`、`nav_pvt`、`status`、`ir`）。也能直接跑來看 Mega：要 pyserial；Mega 插在 PN54，就在 PN54 上跑。
+| 檔案 | 內容 |
+|---|---|
+| `hub.py` | 協定的解析（`Reader`、`command`、`nav_pvt`、`status`、`ir`），node 用的 `ir_range`、`ClockOffset`、`navsat`，以及 `Link`（背景讀序列埠，`mega_ui.py` 用；GPS、紅外線的工具經集線板時也用它）。也能直接跑來看板子 |
+| `mega_ui.py` | 板子的視窗（PyQt6）：韌體版本、已開機多久、傳輸量和 CRC 錯誤、各來源（GPS 上、GPS 下、紅外線）這邊收到的頻率和板子自己的計數、它的時鐘跟這台電腦差多少；問版本、重開板子 |
+
+GPS 和紅外線有自己的視窗（`ublox_max_m10s/tools/gps_ui.py`、`gp2y0a02_ir/tools/ir_ui.py`），不靠這個資料夾也能用：GPS 可以直接接 USB 轉序列板，紅外線可以接任何會印數字的板子。經集線板時，它們才用這裡的 `hub.py`。三個都開集線板的序列埠時，一次只能開一個。
+
+要 pyserial（UI 還要 PyQt6）；Mega 插在 PN54，就在 PN54 上跑：
+
+```bash
+python3 tools/mega_ui.py --lang zh     # Mega 板
+```
 
 ```bash
 python3 tools/hub.py                # 10 s：各來源每秒幾筆、壞包、GPS 的定位
@@ -104,7 +117,7 @@ python3 tools/hub.py --monver       # 透過 Mega 問兩顆 GPS 的版本（收�
 python3 tools/hub.py --ir           # 即時看六路紅外線的電壓，Ctrl-C 結束
 ```
 
-`hub.py` 獨佔打開序列埠。stack 在跑時，要先在 `devices` 選 `arduino_mega` 按 `r` 放開，用完按 `a`。
+`hub.py` 和三個 UI 都獨佔打開序列埠。stack 在跑時，要先在 `devices` 選 `arduino_mega` 按 `r` 放開，用完按 `a`。連線會讓 Mega 重開，約 2 s 後才有資料。
 
 ## ROS 2（`scripts/mega_hub_node.py`）
 
@@ -120,7 +133,7 @@ python3 tools/hub.py --ir           # 即時看六路紅外線的電壓，Ctrl-C
   - Mega 相容板用陶瓷振盪器，時鐘比 PN54 慢 0.65%，每秒差 6.5 ms，所以偏差不是固定值。
   - 把 Mega 的時間每 0.5 s 分一格，每格取 USB 延遲最小的那一包（先扣掉已經估到的漂移），對最近 30 s 的這些點擬合一條直線，同時得到偏差和漂移。
   - Mega 的時間倒退超過 1 s，就當成重開，從頭估。
-- **啟動**：打開序列埠會讓 Mega 重開，約 2 s 後先收到版本。協定版本不是 1 就不讀。
+- **啟動**：打開序列埠會讓 Mega 重開，約 2 s 後先收到版本。協定版本不是 2 就不讀。
 - **斷線**：序列埠不見，或超過 1 s 沒有封包，就關掉，每 2 s 重試一次。
 - **警告**：Mega 每秒回報的計數（壞幀、輸入緩衝滿）有增加時，會記一行警告。
 - **換算參數**（`config/mega_hub.yaml`）：還沒逐顆校正，先用規格書的典型曲線（20 cm 2.5 V、150 cm 約 0.45 V）。實測一顆時，20 cm 2.4 V、50 cm 1.3 V，用這條曲線換算出來是 22 cm、44 cm。

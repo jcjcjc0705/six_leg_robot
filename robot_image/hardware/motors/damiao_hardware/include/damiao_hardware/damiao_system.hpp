@@ -27,7 +27,7 @@ namespace damiao_hardware
  *   transport           hw_transport plugin of the board, e.g. dm_usb2can/Usb2Can (required)
  *   port                the board's port, e.g. /dev/can_lf (required)
  *   transport.<key>     passed to the transport as <key>, e.g. transport.baudrate
- *   feedback_timeout    seconds without feedback from a motor before read() fails (0.1)
+ *   feedback_timeout    seconds without feedback from a motor before read() fails (1.0)
  *   current_loop_bandwidth  the current-loop bandwidth (register I_BW, 0x18) every motor must
  *                       have, e.g. 2000; not set: not checked. A motor with another value gets
  *                       it written to RAM (not flash) at configure, with a warning; if that
@@ -131,7 +131,7 @@ private:
   std::unordered_map<std::uint32_t, std::size_t> by_master_id_;
   std::string transport_, port_;
   hw_transport::Params transport_params_;
-  double feedback_timeout_ = 0.1;
+  double feedback_timeout_ = 1.0;
   double current_loop_bandwidth_ = 0.0;  // 0: not checked
 
   std::shared_ptr<hw_transport::CanBus> bus_;

@@ -28,12 +28,49 @@ GP2Y0A02YK0F 紅外線測距 ×6，每肢腳踝一顆，給安全層用（偵測
 
 ## 讀值（`mega_hub`）
 
-- **Mega 的韌體**：每 5 ms 讀一次 A0–A5，每路取最近 3 次的中位數，去掉感測器換值時不穩的那一次。每 10 ms 送一包原始 ADC 值（0–1023，以 Mega 的 5 V 當參考）。
+- **Mega 的韌體**：每 5 ms 讀一次 A0–A5，每路取最近 3 次的中位數，去掉感測器換值時不穩的那一次。每 10 ms 送一包，換成 mV 再送（以 Mega 的 5 V 當參考），所以上層不管板子的 ADC 是幾 bit、參考電壓多少。
 - **AIPC 端**：`mega_hub_node.py` 把電壓換成距離，每顆發一個 `/ir_<肢>/range`（`sensor_msgs/Range`，100 Hz，frame `ir_<肢>`）。
   - 換算：d = `ir_scale` × V^−`ir_exponent`，參數在 `mega_hub/config/mega_hub.yaml`，只有這一份。
   - 超過 1.5 m 是 +inf，20 cm 以內是 −inf。
   - 六路電壓另外發在 `/arduino_mega/ir_voltages`，校正時用。
 - `python3 tools/hub.py --ir`（在 `mega_hub`）可以直接看 6 路的電壓；stack 在跑時，要先在 `devices` 放開 `arduino_mega`。
+
+## 工具（`tools/`）
+
+```bash
+cd ~/Desktop/screamlab/six_leg_robot/robot_image/hardware/sensors/gp2y0a02_ir
+python3 tools/ir_ui.py --lang zh                                              # 開了再選接法
+python3 tools/ir_ui.py --lang zh --hub --port /dev/six_leg/arduino_mega       # 集線板
+python3 tools/ir_ui.py --lang zh --port /dev/ttyACM0 --baud 115200 --unit 1023@5V    # 任何會印數字的板子
+```
+
+紅外線只輸出電壓，一定要有板子把它讀進來。`ir_ui.py`（PyQt6）支援兩種，資料來源在 `ir_source.py`：
+
+| 接法 | 板子要做的 |
+|---|---|
+| 經集線板 | 講 `mega_hub` 的 sensor hub 協定（Mega 的韌體就是），紅外線以 mV 送上來。要 `mega_hub/tools/hub.py` 在旁邊 |
+| 文字（任何板子） | 每讀一次，從序列埠印一行最多 6 個數字（A0–A5 的順序，用空白或逗號隔開）。數字可以是電壓（V）、毫伏（mV），或 ADC 值：0–1023 對 5 V（10-bit、5 V 的板子，例如 Uno、Mega），0–4095 對 3.3 V（12-bit、3.3 V 的板子，例如 ESP32、Pico） |
+
+文字模式的最簡單例子（Uno、Mega，選「ADC 0–1023 對 5 V」、115200）：
+
+```cpp
+void setup() { Serial.begin(115200); }
+void loop() {
+  for (int i = 0; i < 6; i++) { Serial.print(analogRead(A0 + i)); Serial.print(i < 5 ? ' ' : '\n'); }
+  delay(20);
+}
+```
+
+視窗裡有：
+- **即時**：六顆的電壓（最近 0.2 s 的中位數）和照 `mega_hub.yaml` 換算的距離。電壓最高的那一顆超過 1 V 時，那一列會框紅：在一顆前面擋手，就看得出它接在哪一個輸入。
+- **曲線**：六路電壓最近 10 s 的變化。
+- **校正**：
+  1. 選一顆，在它正前方放一塊平的淺色板子，依序放在表格裡的每個距離（預設 20、30、50、80、120 cm，可以改）。
+  2. 每個距離按「記錄」，取 2 s 的中位數。
+  3. 都量完按「擬合」，算出 d = scale × V^−exponent，表格會列出每一點的誤差。
+  4. 按「寫入」，寫進 `mega_hub/config/mega_hub.yaml`（只改這一顆的兩個值）。要 `docker/scripts/robot.sh build` 再重開 stack，機器人才會用新的值。旁邊沒有 `mega_hub` 時，改寫進這裡的 `config/ir_calibration.yaml`。
+
+擬合和讀寫檔案在 `ir_cal.py`，資料來源在 `ir_source.py`，兩個都沒有 Qt，有單元測試。接在集線板上時，它跟 GPS、板子的 UI 共用同一個序列埠，一次只能開一個；stack 在跑時，先在 `devices` 選 `arduino_mega` 按 `r`。
 
 ## 實測（PN54，2026-12-01）
 
@@ -45,7 +82,7 @@ GP2Y0A02YK0F 紅外線測距 ×6，每肢腳踝一顆，給安全層用（偵測
 ## 要做的
 
 - 只擋 rf 一顆，確認 A2、A3 有沒有對調。
-- 校正：每顆量幾個距離（看 `/arduino_mega/ir_voltages`），擬合 `ir_scale`、`ir_exponent`，寫進 `mega_hub/config/mega_hub.yaml`。現在六顆都先用規格書的典型曲線。
+- 用 `ir_ui.py` 的校正逐顆校正，寫進 `mega_hub/config/mega_hub.yaml`。現在六顆都先用規格書的典型曲線。
 - **ADC 參考電壓**：
   - 用預設的 5 V 時，每格約 4.9 mV。150 cm 附近輸出每公分只變約 3 mV，所以一格約 1.6 cm。
   - 改用內部 2.56 V 參考可以細一倍。20 cm 時約 2.5 V，剛好還在範圍內。更近時會飽和，但那已經是反折區，反而容易認出來。

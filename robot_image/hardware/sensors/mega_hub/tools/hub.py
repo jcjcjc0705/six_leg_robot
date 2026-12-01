@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The Arduino Mega's packets (firmware/mega_hub/mega_hub.ino): the library behind the AIPC's driver, and a
-check.
+"""The sensor hub protocol (version 2): the packets of the Arduino Mega's firmware (firmware/mega_hub/mega_hub.ino),
+or of another board that speaks it. The library behind the AIPC's node, and a check.
 
     python3 hub.py [--port PORT] [--seconds 10] [--monver]
     python3 hub.py --ir             the six IR inputs live, in volts, until Ctrl-C
@@ -10,19 +10,23 @@ Packets from the board: AA 55 | type u8 | source u8 | seq u16 | t_us u64 | len u
 AA 55 | cmd u8 | target u8 | len u16 | payload | crc u16 (crc over cmd..payload).
 Opening the port restarts the Mega: its packets start about 2 s later, with a version packet. The port is
 opened exclusively: while the robot stack has it, `devices` (r on arduino_mega) lets go of it first.
-Also the helpers mega_hub_node.py uses: ir_range, ClockOffset, navsat.
+Also the helpers mega_hub_node.py uses (ir_range, ClockOffset, navsat), and Link: the port read in a thread,
+for mega_ui.py here, and for ublox_max_m10s's gps_ui.py and gp2y0a02_ir's ir_ui.py when they reach their
+sensors through such a board.
 """
 import argparse
 import collections
 import glob
 import math
+import os
 import struct
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from typing import Iterator, List, Optional
 
-PROTOCOL = 1
+PROTOCOL = 2            # 2: IR in millivolts (1: the Mega's raw 10-bit ADC)
 BAUD = 500000          # the Mega's USB serial port (its CH340)
 SYNC = b'\xaa\x55'
 VERSION, STATUS, GPS, IR = 1, 2, 16, 32
@@ -124,11 +128,9 @@ def status(payload: bytes) -> dict:
 
 
 def ir(payload: bytes) -> dict:
-    seq, *adc = struct.unpack_from('<B6H', payload)
-    return dict(seq=seq, adc=adc)
-
-
-IR_VOLTS = 5.0 / 1023       # one ADC step: the Mega's 5 V reference over 10 bits
+    """An IR packet -> its sequence number and the six inputs' voltages (V; sent in mV)."""
+    seq, *mv = struct.unpack_from('<B6H', payload)
+    return dict(seq=seq, volts=[v / 1000.0 for v in mv])
 
 
 def ir_range(volts: float, scale: float, exponent: float, min_range: float, max_range: float) -> float:
@@ -208,6 +210,120 @@ def navsat(pvt: dict) -> dict:
                 position_covariance=[h2, 0.0, 0.0, 0.0, h2, 0.0, 0.0, 0.0, v2], position_covariance_type=2)
 
 
+class Link:
+    """The Mega's port read in a thread, for the UIs: the latest version, status, NAV-PVT of each GPS, other
+    UBX frames, the IR readings, packet rates and the Mega's clock. Opened exclusively; opening it restarts
+    the Mega, so packets come about 2 s later. Read the fields under `lock`."""
+
+    def __init__(self):
+        self.port = ''
+        self.error = ''                 # why the reader stopped
+        self.lock = threading.Lock()
+        self._serial = None
+        self._thread = None
+        self._stop = threading.Event()
+        self.reset()
+
+    def reset(self):
+        self.reader = Reader()
+        self.version = None             # (protocol, text)
+        self.status = None              # status() of the last status packet
+        self.pvt = {GPS_UP: None, GPS_DOWN: None}       # (host time, nav_pvt())
+        self.frames = {}                # (source, class, id) -> (host time, frame): the latest other UBX
+        self.ir = collections.deque(maxlen=3000)        # (host time, [6 volts]): 30 s
+        # (type, source) -> host times; ('pvt', source): NAV-PVT only
+        self.times = collections.defaultdict(lambda: collections.deque(maxlen=1000))
+        self.clock = ClockOffset()
+        self.bytes_in = 0
+        self.opened_at = 0.0
+
+    @property
+    def is_open(self) -> bool:
+        return self._serial is not None
+
+    def open(self, port: str) -> None:
+        import serial
+        self.close()
+        s = serial.Serial(port, BAUD, timeout=0.05, exclusive=True)
+        with self.lock:
+            self.reset()
+        self.port, self._serial, self.error, self.opened_at = port, s, '', time.monotonic()
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def close(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=1.0)
+            self._thread = None
+        if self._serial is not None:
+            try:
+                self._serial.close()
+            except Exception:
+                pass
+            self._serial = None
+
+    def send(self, cmd: int, target: int, payload: bytes = b'') -> None:
+        if self._serial is not None:
+            self._serial.write(command(cmd, target, payload))
+
+    def to_gps(self, which: int, frame: bytes) -> None:
+        self.send(CMD_TO_GPS, which, frame)
+
+    def rate(self, ptype: int, source: int, window: float = 2.0) -> float:
+        """Packets a second of this type and source, over the last `window` s."""
+        now = time.monotonic()
+        with self.lock:
+            return sum(1 for t in self.times[(ptype, source)] if t > now - window) / window
+
+    def drift_ppm(self) -> Optional[float]:
+        """How much slower the Mega's clock runs than this machine's (ppm; negative: faster)."""
+        with self.lock:
+            fit = self.clock.fit
+            return fit[2] * 1000.0 if fit and len(self.clock.bins) >= 4 else None
+
+    def _run(self):
+        s = self._serial
+        while not self._stop.is_set():
+            try:
+                data = s.read(s.in_waiting or 1)
+            except Exception as e:      # unplugged
+                self.error = str(e)
+                return
+            if not data:
+                continue
+            now, now_ns = time.monotonic(), time.monotonic_ns()
+            with self.lock:
+                self.bytes_in += len(data)
+                for p in self.reader.feed(data):
+                    self.times[(p.type, p.source)].append(now)
+                    if p.type == VERSION:
+                        self.version = (p.payload[0], p.payload[1:].decode(errors='replace'))
+                    elif p.type == STATUS:
+                        self.status = status(p.payload)
+                    else:
+                        self.clock.add(now_ns, p.t_us)
+                        if p.type == IR:
+                            self.ir.append((now, ir(p.payload)['volts']))
+                        elif p.type == GPS and len(p.payload) >= 8:
+                            pvt = nav_pvt(p.payload)
+                            if pvt:
+                                self.pvt[p.source] = (now, pvt)
+                                self.times[('pvt', p.source)].append(now)
+                            else:
+                                self.frames[(p.source, p.payload[2], p.payload[3])] = (now, p.payload)
+
+
+def find_ports() -> List[str]:
+    """The Mega's name first, then every USB serial port."""
+    names = [p for p in ('/dev/six_leg/arduino_mega',) if os.path.exists(p)]
+    names += sorted(glob.glob('/dev/serial/by-id/usb-1a86_USB_Serial*'))
+    seen = {os.path.realpath(p) for p in names}
+    names += [p for p in sorted(glob.glob('/dev/ttyUSB*') + glob.glob('/dev/ttyACM*')) if os.path.realpath(p) not in seen]
+    return names
+
+
 def find_port() -> Optional[str]:
     for pattern in ('/dev/six_leg/arduino_mega', '/dev/serial/by-id/usb-1a86_USB_Serial*'):
         found = sorted(glob.glob(pattern))
@@ -230,19 +346,19 @@ def read(port: str, seconds: float) -> Iterator[Packet]:
 
 
 def show_ir(port: str):
-    """The six IR inputs live, until Ctrl-C: each one's median over 0.2 s, in volts of the Mega's 5 V."""
+    """The six IR inputs live, until Ctrl-C: each one's median over 0.2 s, in volts."""
     import serial
     with serial.Serial(port, BAUD, timeout=0.05, exclusive=True) as s:
         r = Reader()
         window, shown = [], time.monotonic()
         try:
             while True:
-                window += [ir(p.payload)['adc'] for p in r.feed(s.read(4096)) if p.type == IR]
+                window += [ir(p.payload)['volts'] for p in r.feed(s.read(4096)) if p.type == IR]
                 if time.monotonic() - shown >= 0.2:
                     shown = time.monotonic()
                     if window:
                         medians = [sorted(c)[len(c) // 2] for c in zip(*window)]
-                        print('  '.join(f'A{i} {v * 5 / 1023:4.2f} V' for i, v in enumerate(medians)), flush=True)
+                        print('  '.join(f'A{i} {v:4.2f} V' for i, v in enumerate(medians)), flush=True)
                     else:
                         print('no IR packets', flush=True)
                     window = []
@@ -314,7 +430,7 @@ def main():
         elif frame[2:4] == b'\x05\x00':
             print(f'  {name}: ACK-NAK for {frame[6]:02X} {frame[7]:02X}')
     if last_ir:
-        print(f'  IR: seq {last_ir["seq"]}, ADC {last_ir["adc"]}')
+        print(f'  IR: seq {last_ir["seq"]}, ' + ' '.join(f'{v:.3f}' for v in last_ir['volts']) + ' V')
 
 
 if __name__ == '__main__':

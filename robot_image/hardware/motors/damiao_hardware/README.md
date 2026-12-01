@@ -11,7 +11,7 @@
 | `transport` | 必填 | 開發板的 transport plugin，例如 `dm_usb2can/Usb2Can` |
 | `port` | 必填 | 開發板的 port，例如 `/dev/can_lf` |
 | `transport.<名稱>` | | 傳給 transport 的參數 |
-| `feedback_timeout` | `0.1` | 某顆馬達超過此秒數沒有回授時，`read()` 回傳 ERROR |
+| `feedback_timeout` | `1.0` | 某顆馬達超過此秒數沒有回授時，`read()` 回傳 ERROR。達妙 USB2CAN 流量大時，回授會一批批延遲才送到：一肢 4 顆 DM 加夾爪時每秒好幾次 40–60 ms，偶爾超過 100 ms（2026-12-01 實測，跟 CAN 線、USB 孔無關），0.1 s 會誤判成斷線 |
 | `current_loop_bandwidth` | 不檢查 | 每顆馬達應有的電流環頻寬（暫存器 I_BW，0x18，100–10000），例如 `2000`。configure 時讀取，不同就寫入 RAM（不存 flash）並發出警告；寫不進去就 configure 失敗 |
 
 `<joint>`：

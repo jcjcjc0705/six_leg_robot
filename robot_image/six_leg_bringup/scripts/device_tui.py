@@ -29,13 +29,13 @@ Keys:
   the driver; d stops the scan (stop_scan: the motor stops too, the port stays held); r stops the
   driver and lets go of the port, for tmini_ui.py.
   On a camera, ToF or the Mega: r stops its driver, so realsense-viewer, rs-* tools, a010.py,
-  a010_ui.py or hub.py can open it; a starts it again.
+  a010_ui.py, mega_ui.py, gps_ui.py, ir_ui.py or hub.py can open it; a starts it again.
   q        quit
 Starting a DM limb enables its motors (zero gains until a controller commands); stopping or
 releasing it disables them, so a loaded joint drops: both ask first. Starting any device while a DM
 limb is active asks too: controller_manager's loop waits while a device starts (the IMU about 20 ms,
 a gripper that doesn't answer about 110 ms, a DM limb longer), and an active DM limb that gets no
-feedback for 0.1 s stops with an error and disables its motors.
+feedback for 1 s stops with an error and disables its motors.
 """
 import argparse
 import curses
@@ -210,7 +210,8 @@ class DeviceTui(Node):
                                   'driver stopped: realsense-viewer can open it now (a starts it again)')
         if d['kind'] == 'Mega':
             return f'{name}: ' + ('driver started; the Mega restarts, data in about 2 s' if take else
-                                  'driver stopped, port free: hub.py can open it now (a starts it again)')
+                                  'driver stopped, port free: mega_ui.py, gps_ui.py, ir_ui.py or hub.py can open it '
+                                  'now (a starts it again)')
         if d['kind'] == 'ToF':
             return f'{name}: ' + ('driver started, frames in 1-2 s' if take else
                                   'driver stopped, port free: a010_ui.py can open it now (a starts it again)')
