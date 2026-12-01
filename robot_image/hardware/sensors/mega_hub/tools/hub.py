@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The MANGO X4 board's packets (firmware/src/hub.c): the library behind the AIPC's driver, and a check.
+"""The Arduino Mega's packets (firmware/mega_hub/mega_hub.ino): the library behind the AIPC's driver, and a
+check.
 
     python3 hub.py [--port PORT] [--seconds 10] [--monver]
     python3 hub.py --ir             the six IR inputs live, in volts, until Ctrl-C
@@ -7,6 +8,7 @@
 Packets from the board: AA 55 | type u8 | source u8 | seq u16 | t_us u64 | len u16 | payload | crc u16
 (little-endian; crc: CRC-16/CCITT, poly 0x1021, init 0xFFFF, over type..payload). Commands to it:
 AA 55 | cmd u8 | target u8 | len u16 | payload | crc u16 (crc over cmd..payload).
+Opening the port restarts the Mega: its packets start about 2 s later, with a version packet.
 """
 import argparse
 import glob
@@ -17,10 +19,11 @@ from dataclasses import dataclass
 from typing import Iterator, List, Optional
 
 PROTOCOL = 1
+BAUD = 500000          # the Mega's USB serial port (its CH340)
 SYNC = b'\xaa\x55'
 VERSION, STATUS, GPS, IR = 1, 2, 16, 32
-GPS_UP, GPS_DOWN, MEGA, BOARD = 0, 1, 2, 255
-SOURCES = {GPS_UP: 'gps_up', GPS_DOWN: 'gps_down', MEGA: 'mega', BOARD: 'board'}
+GPS_UP, GPS_DOWN, IR_SOURCE, BOARD = 0, 1, 2, 255
+SOURCES = {GPS_UP: 'gps_up', GPS_DOWN: 'gps_down', IR_SOURCE: 'ir', BOARD: 'board'}
 CMD_TO_GPS, CMD_VERSION = 0x80, 0x81
 MAX_PAYLOAD = 512
 STATUS_FORMAT = '<BI' + '6I' * 3 + 'II'
@@ -122,8 +125,7 @@ def ir(payload: bytes) -> dict:
 
 
 def find_port() -> Optional[str]:
-    for pattern in ('/dev/six_leg/mango_board', '/dev/serial/by-id/*screamlab_six_leg_sensor_hub*',
-                    '/dev/serial/by-id/*Raspberry_Pi_Pico*'):
+    for pattern in ('/dev/six_leg/arduino_mega', '/dev/serial/by-id/usb-1a86_USB_Serial*'):
         found = sorted(glob.glob(pattern))
         if found:
             return found[0]
@@ -132,7 +134,7 @@ def find_port() -> Optional[str]:
 
 def read(port: str, seconds: float) -> Iterator[Packet]:
     import serial
-    with serial.Serial(port, 115200, timeout=0.1) as s:
+    with serial.Serial(port, BAUD, timeout=0.1) as s:
         r = Reader()
         s.write(command(CMD_VERSION, BOARD))
         end = time.monotonic() + seconds
@@ -146,7 +148,7 @@ def read(port: str, seconds: float) -> Iterator[Packet]:
 def show_ir(port: str):
     """The six IR inputs live, until Ctrl-C: each one's median over 0.2 s, in volts of the Mega's 5 V."""
     import serial
-    with serial.Serial(port, 115200, timeout=0.05) as s:
+    with serial.Serial(port, BAUD, timeout=0.05) as s:
         r = Reader()
         window, shown = [], time.monotonic()
         try:
@@ -165,7 +167,7 @@ def show_ir(port: str):
 
 
 def main():
-    ap = argparse.ArgumentParser(description='Check the MANGO X4 board: its packets for a while.')
+    ap = argparse.ArgumentParser(description='Check the Arduino Mega: its packets for a while.')
     ap.add_argument('--port', default=None)
     ap.add_argument('--seconds', type=float, default=10.0)
     ap.add_argument('--monver', action='store_true', help='ask both GPS for UBX-MON-VER through the board')
@@ -173,20 +175,26 @@ def main():
     args = ap.parse_args()
     port = args.port or find_port()
     if not port:
-        sys.exit('the board is not plugged in')
+        sys.exit('the Arduino Mega is not plugged in')
     if args.ir:
         return show_ir(port)
     counts, last_pvt, last_ir, other = {}, {}, None, {}
     import serial
-    with serial.Serial(port, 115200, timeout=0.1) as s:
+    with serial.Serial(port, BAUD, timeout=0.1) as s:
         r = Reader()
         s.write(command(CMD_VERSION, BOARD))
-        if args.monver:
-            for gps in (GPS_UP, GPS_DOWN):
-                s.write(command(CMD_TO_GPS, gps, ubx(0x0A, 0x04)))
+        # Opening the port restarts the Mega, and the GPS keep their RX off for a moment after it: ask
+        # them 3 s after the first packet.
+        monver_at = float('inf') if args.monver else None
         t0 = time.monotonic()
         while time.monotonic() - t0 < args.seconds:
+            if monver_at is not None and time.monotonic() >= monver_at:
+                for gps in (GPS_UP, GPS_DOWN):
+                    s.write(command(CMD_TO_GPS, gps, ubx(0x0A, 0x04)))
+                monver_at = None
             for p in r.feed(s.read(4096)):
+                if monver_at == float('inf'):
+                    monver_at = time.monotonic() + 3
                 name = SOURCES.get(p.source, p.source)
                 if p.type == VERSION:
                     print(f'version: protocol {p.payload[0]}, {p.payload[1:].decode(errors="replace")}')
@@ -205,7 +213,7 @@ def main():
                     else:
                         other[key] = p.payload
                 elif p.type == IR:
-                    counts.setdefault(('mega', 'IR'), []).append(p.t_us)
+                    counts.setdefault(('ir', 'A0-A5'), []).append(p.t_us)
                     last_ir = ir(p.payload)
     print(f'{r.packets} packets, {r.crc_errors} with a bad CRC, in {args.seconds:g} s')
     for (name, what), times in sorted(counts.items()):

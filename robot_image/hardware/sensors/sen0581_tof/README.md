@@ -22,7 +22,7 @@ DFRobot SEN0581 3D ToF ×4（上下各 2，左右各一，照地板），補深�
 
 ## 接線和名稱
 
-- USB Type-C 接感測器 hub，資料和電都走這條（ARCHITECTURE.md 10），不經過 MANGO X4 板。PN54 上四顆和兩顆 LiDAR 接同一個感測器 hub（Terminus FE2.1，7 孔、Multi-TT、外接電源）。
+- USB Type-C 接感測器 hub，資料和電都走這條（ARCHITECTURE.md 10），不經過 Arduino Mega。PN54 上四顆和兩顆 LiDAR 接同一個感測器 hub（Terminus FE2.1，7 孔、Multi-TT、外接電源）。
 - **一顆有兩個序列埠**：模組的 USB 晶片（Sipeed 的 BL702）模擬成 FTDI 的雙通道晶片 FT2232（`0403:6010`，產品名 SIPEED Meta Sense Lite），所以 Linux 會開兩個 `ttyUSB`。只有第一個（介面 00）接到 ToF，AT 指令和影像都走這裡；第二個沒有接東西，寫入會卡住。
 - **名稱**：每顆的序號不一樣（例如 `202206 4AC812`，中間有空格），用 `robot_image/hardware/udev/usb_names.py` 依序號命名，插哪個孔都行。命名時要選介面 00 的那一個（`scan` 會標 `if 00`），規則會多比對介面編號（`ENV{ID_USB_INTERFACE_NUM}=="00"`），名稱只指到有資料的那一個。
 - 四個名稱：`tof_up_left`、`tof_up_right`、`tof_down_left`、`tof_down_right`。機器人正著時看得到地板的是下面那一對（`tof_down_*`），翻面後換成上面那一對。

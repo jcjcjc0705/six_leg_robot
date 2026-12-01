@@ -1,14 +1,13 @@
 #!/bin/bash
-# The Arduino Mega's sketch (gp2y0a02_mega), built and uploaded in a container (Dockerfile): the host
-# needs docker only.
-#   firmware.sh build           the image if it isn't there, then the sketch: build/gp2y0a02_mega.ino.hex
-#   firmware.sh upload [port]   upload it over the Mega's own USB (default: the only Arduino Mega plugged in).
-#                               Unplug the 5 V the Mega gets from the MANGO X4 board first: two 5 V supplies
-#                               must not meet.
+# The Arduino Mega's sketch (mega_hub), built and uploaded in a container (Dockerfile): the host needs
+# docker only.
+#   firmware.sh build           the image if it isn't there, then the sketch: build/mega_hub.ino.hex
+#   firmware.sh upload [port]   upload it over the Mega's own USB (default: the only Arduino Mega plugged in)
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-IMAGE=gp2y0a02_mega:local
+IMAGE=mega_hub:local
 FQBN=arduino:avr:mega:cpu=atmega2560
+SKETCH=mega_hub
 
 image() {
     docker image inspect "$IMAGE" &> /dev/null || docker build -t "$IMAGE" "$DIR"
@@ -18,7 +17,7 @@ case "${1:-}" in
     build)
         image
         docker run --rm -u "$(id -u):$(id -g)" -v "$DIR:/fw" "$IMAGE" \
-            arduino-cli compile --fqbn "$FQBN" --output-dir build gp2y0a02_mega
+            arduino-cli compile --fqbn "$FQBN" --output-dir build "$SKETCH"
         ;;
     upload)
         image
@@ -29,13 +28,13 @@ case "${1:-}" in
             [[ -n "$port" ]] && port="/dev/serial/by-id/$port"
         fi
         [[ -n "$port" && -e "$port" ]] || { echo "no Arduino Mega found: give its port (/dev/ttyACM*, /dev/ttyUSB*)" >&2; exit 1; }
-        [[ -f "$DIR/build/gp2y0a02_mega.ino.hex" ]] || { echo "no build: firmware.sh build first" >&2; exit 1; }
+        [[ -f "$DIR/build/$SKETCH.ino.hex" ]] || { echo "no build: firmware.sh build first" >&2; exit 1; }
         real="$(readlink -f "$port")"
         docker run --rm --device "$real:$real" -v "$DIR:/fw" "$IMAGE" \
-            arduino-cli upload --fqbn "$FQBN" --port "$real" --input-dir build gp2y0a02_mega
+            arduino-cli upload --fqbn "$FQBN" --port "$real" --input-dir build "$SKETCH"
         ;;
     *)
-        sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'
         exit 1
         ;;
 esac

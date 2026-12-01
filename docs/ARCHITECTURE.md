@@ -308,15 +308,14 @@ armature = 轉子慣量 + 步內比例 × (kd·dt/2 + kp·dt²/6)
    │                           └─ 保險絲 7.5 A ──▶ arm_l 的 J4
    ├── 48→24 V（右）── 右 24 V ─┬─ rf、rr、arm_r 的 J4（同上）
    └── 48→12 V ── 12 V ─┬─ 保險絲 2 A ──▶ 左夾爪
-                        ├─ 保險絲 2 A ──▶ 右夾爪
-                        └─ 保險絲 1 A ──▶ MANGO X4 板（6–14 V 輸入）
+                        └─ 保險絲 2 A ──▶ 右夾爪
   ```
 
   - 放在身體的理由：肢體末端不用帶模組（輕、不受腳著地的衝擊），模組可以鎖在身體的金屬件上散熱，也好維修。代價是每肢多一對 24 V（手再多一對 12 V）穿過 J1–J3，腳的線束本來就有輪轂馬達的三相線和霍爾線，要確認關節的走線空間夠。
-  - 線：48 V 主線 14 AWG 以上；每肢的 24 V 18 AWG（4310 峰值約 5 A，1 m 來回約掉 0.2 V）；夾爪的 12 V 20–22 AWG。都用矽膠線，負極跟正極成對拉，不拿機身當回路。
+  - 線：48 V 主線 14 AWG 以上；每肢的 48 V、24 V 和夾爪的 12 V 都用 16 AWG（4310 峰值約 5 A，1 m 來回約掉 0.13 V）。都用矽膠線，負極跟正極成對拉，不拿機身當回路。
   - 三顆都用非隔離型（輸出和母線共地）。用隔離型時，要把輸出負極接到母線負極，否則 4310、夾爪跟同一條 CAN 上的其他裝置沒有共同的地。
   - 輸入都要涵蓋 12S 從沒電到滿電再加上回生（約 36–54 V），選最高輸入 60 V 以上的。
-  - 故障的影響：一顆 48→24 V 壞了，那一側三顆 J4 斷電，10010 照常；48→12 V 壞了，兩隻夾爪和 MANGO X4 板（GPS、紅外線）一起斷，安全層把沒資料的紅外線當成不可用。
+  - 故障的影響：一顆 48→24 V 壞了，那一側三顆 J4 斷電，10010 照常；48→12 V 壞了，兩隻夾爪一起斷。
 - 48→24 V 左右各一顆，各供那一側三顆 4310：
   - 輸出 24 V，12 A 以上（約 300 W）。依手冊的額定值和相電阻估計，4310 額定時約 2 A，峰值扭矩時短暫約 5 A：三顆額定合計約 6 A，峰值同時出現時約 15 A。
   - 會發熱：效率約 90% 時，三顆額定約 15 W 變成熱。不要包在密閉的殼裡，最好貼在金屬件上。
@@ -324,9 +323,9 @@ armature = 轉子慣量 + 步內比例 × (kd·dt/2 + kp·dt²/6)
     - 電容從 24 V 推到 32 V 能吸收 ½C(32² − 24²) = 224·C J：1000 µF 是 0.22 J，470 µF 是 0.11 J。
     - 4310 從輸出軸看的轉子慣量 0.0025 kg·m²，10 rad/s 時的動能就有 0.13 J（還沒算夾爪），損耗會吃掉一部分。
     - 所以要避免三顆同時急停，轉得快就慢慢減速。
-- 48→12 V 一顆，供兩隻夾爪和 MANGO X4 板：
-  - 輸出 12 V，5 A 以上：夾爪各最大 1.2 A，MANGO X4 板加上它 5 V 輸出的 GPS、Mega、紅外線約 0.5 A。之後 PN54 或 hub 也要從這顆取電的話要重算。
-  - 夾爪是步進馬達，電壓越高、高速時越有力，但 MANGO X4 的輸入最高 14 V，所以輸出不能調到 14 V 以上。
+- 48→12 V 一顆，供兩隻夾爪：
+  - 輸出 12 V，3 A 以上：夾爪各最大 1.2 A。之後 PN54 或 hub 也要從這顆取電的話要重算。
+  - 夾爪是步進馬達，電壓越高、高速時越有力（輸入 10–25 V）。
 - URDF 的六節 J3–J4 連桿現在還加著每顆 129 g 的模組（`six_leg.xacro` 的 `dcdc_mass`，模擬由 `robot_config.urdf_added_masses` 讀進去）。三顆模組裝進身體、秤重後，要拿掉連桿上的，改加到 `base_link`。
 - 測試台目前是 48 V，4310 不能直接接上去。只測 4310 時，把 GPS-3303 的 TRACKING 兩個鍵都放開（獨立模式），用 CH1 單獨調到 24 V；跟 10010 一起測時，就要經過 DC-DC。
 - 每一肢的分支加保險絲。主線用 14 AWG 以上；上機器人後用壓接或焊接，不用夾線器。
@@ -939,8 +938,8 @@ IMU 模型節點每 2 步做的事：
 | 深度相機：RealSense D455 | 2，前、後 | 前後的高程圖、障礙物 | 地形感知、導航 |
 | 3D ToF：DFRobot SEN0581 | 4，上下各 2，照地板 | 補深度相機的近距離盲區 | 地形感知 |
 | 2D LiDAR：YDLIDAR T-mini Plus | 2，上下各 1，有保護棚 | 朝上那顆做定位建圖和避障 | 導航 |
-| GPS：u-blox MAX-M10S | 2，上下各 1；接 MANGO X4 板 | 朝上那顆做室外粗略定位 | 狀態估測 |
-| 紅外線測距：GP2Y0A02YK0F | 6，每肢腳踝；類比輸出由身體裡的一塊 Arduino Mega 2560 讀，經 MANGO X4 板接 AIPC | 腳前方的障礙、落差 | 安全層 |
+| GPS：u-blox MAX-M10S | 2，上下各 1；接身體裡的 Arduino Mega 2560 | 朝上那顆做室外粗略定位 | 狀態估測 |
+| 紅外線測距：GP2Y0A02YK0F | 6，每肢腳踝；類比輸出由同一塊 Arduino Mega 讀 | 腳前方的障礙、落差 | 安全層 |
 
 接法：
 
@@ -950,15 +949,15 @@ AIPC USB 3 ── D455（後）
 AIPC USB 3 ── 感測器 hub（有電源、Multi-TT）─┬─ IMU CMP10A（自己的 USB，CP2102）
                                               ├─ ToF SEN0581 ×4（各自的 USB）
                                               ├─ LiDAR T-mini Plus ×2
-                                              └─ MANGO X4 板（RP2350B）─┬─ GPS ×2（UART：GP40/41、GP42/43）
-                                                                         └─ Arduino Mega（TX1 → GP44）─ 紅外線 ×6（類比）
+                                              └─ Arduino Mega 2560（CH340）─┬─ GPS ×2（UART：Serial2、Serial1）
+                                                                            └─ 紅外線 ×6（類比：A0–A5）
 AIPC USB 2.0 ── CAN hub（Multi-TT）── USB2CAN ×6（5.6）
 ```
 
-- **只有本來沒有 USB 的小感測器集中到板子。** GPS（UART）和紅外線（類比，經 Mega）資料少、慢一點沒關係，由 MANGO X4 板用自己的時鐘標時間，整理成一個封包串送給 AIPC，省下轉接器和 USB 裝置。板子的韌體自己寫（原廠韌體是驅動舵機和馬達的），放在 `hardware/sensors/mango_x4_hub`。
+- **只有本來沒有 USB 的小感測器集中到 Mega。** GPS（UART）和紅外線（類比）資料少、慢一點沒關係，由 Arduino Mega 用自己的時鐘標時間，整理成一個封包串經它的 USB 送給 AIPC，省下轉接器和 USB 裝置。韌體放在 `hardware/sensors/mega_hub`。
 - **其他的各自走 USB：**
-  - IMU 是 policy 一定要有的輸入，要最短的路徑，也不能因為板子當機一起斷；裝了金屬殼也只能用 USB。
-  - ToF 每顆 100×100 深度圖，每秒 10 幀；模組照自己的速度每秒送約 15 幀（沒有新的就重送，約 150 kB；小螢幕輸出要關掉，否則只送得出約 7 幀），4 顆約 4.8 Mbps，板子跟 AIPC 之間（UART 轉 USB）裝不下，大資料也會擋住小資料。驅動是自己寫的 `a010_node.py`（`hardware/sensors/sen0581_tof`），發布深度影像和點雲，同樣由 `driver_port.py`（node `tof_port`）啟動。
+  - IMU 是 policy 一定要有的輸入，要最短的路徑，也不能因為 Mega 當機一起斷；裝了金屬殼也只能用 USB。
+  - ToF 每顆 100×100 深度圖，每秒 10 幀；模組照自己的速度每秒送約 15 幀（沒有新的就重送，約 150 kB；小螢幕輸出要關掉，否則只送得出約 7 幀），4 顆約 4.8 Mbps，Mega 跟 AIPC 之間（USB 轉序列，500 kbaud）裝不下，大資料也會擋住小資料。驅動是自己寫的 `a010_node.py`（`hardware/sensors/sen0581_tof`），發布深度影像和點雲，同樣由 `driver_port.py`（node `tof_port`）啟動。
   - LiDAR、D455 有現成的驅動。LiDAR 用 YDLIDAR 官方的 `ydlidar_ros2_driver`，Jazzy 沒有 apt 套件，機器人 image 從原始碼建（固定 commit）；每顆一個 node，`/lidar_up/scan`、`/lidar_down/scan`，10 Hz（`hardware/sensors/ydlidar_tmini_plus`）。它的 SDK 開序列埠時不上鎖，所以由 `six_leg_bringup` 的 `driver_port.py`（node `lidar_port`）先鎖住序列埠（flock，跟 `hw_transport::SerialPort` 一樣）再啟動驅動，結束了 2 s 後重開；`devices` 的 `r` 讓它停掉驅動、放開序列埠，給 `tmini_ui.py` 用。D455 用 Intel 的 `realsense2_camera`（Jazzy 有 apt 套件），每台一個 node，`/camera_front/...`、`/camera_back/...`，depth 和 color 848×480、30 Hz，依相機序號分前後（`hardware/sensors/realsense_d455`）；同樣由 `driver_port.py`（node `camera_port`）啟動，`r` 停掉驅動給 `realsense-viewer` 用；驅動啟動後 30 s 內沒有 `color/camera_info`，`driver_port` 重開它（相機啟動時沒回應，驅動不會自己結束）；收到後就不再檢查。
 - **時間同步不靠集中：** IMU 在 controller_manager 的迴圈裡跟關節狀態同一個週期讀；D455 有硬體時間戳記；LiDAR 每圈 6–12 Hz，差幾 ms 沒有影響。真的要更準時，用 GPS 的 PPS 或觸發線。
 - **序列埠的固定名稱：** 感測器的 `ttyUSB*`、`ttyACM*` 由 `robot_image/hardware/udev/usb_names.py` 固定成 `/dev/six_leg/<名稱>`（udev 的 symlink）。
@@ -967,7 +966,7 @@ AIPC USB 2.0 ── CAN hub（Multi-TT）── USB2CAN ×6（5.6）
   - D455 不是序列埠，driver 用相機序號分前後；USB2CAN 也照這個命名成 `can_<肢>`（5.6）。
 - **D455 各接 AIPC 一個 10 Gbps 的孔**，不經過 hub。
 - **感測器 hub 一定要有外接電源：** LiDAR 開機瞬間每顆 0.84–1.0 A、運轉 0.34–0.48 A（原廠建議每顆 5 V 1 A），加上 4 顆 ToF，要 4 A 以上；或者 LiDAR 改由機身的 5 V 供電。也要 Multi-TT：ToF 和 USB2CAN 一樣可能是 full-speed 裝置。
-- **板子的接法**（`hardware/sensors/mango_x4_hub`）：GPS 模組板只拉出 UART，GPS（上）用硬體 UART1（GP40、GP41），GPS（下）用 PIO 的軟體 UART（GP42、GP43）。Mega 是 5 V 邏輯、RP2350 是 3.3 V，Mega 的 TX1 分壓後接 GP44（PIO UART），只往上送。
+- **Mega 的接法**（`hardware/sensors/mega_hub`）：GPS 模組板只拉出 UART，GPS（上）接 Serial2（D16、D17），GPS（下）接 Serial1（D18、D19），都是硬體 UART。Mega 是 5 V 邏輯、GPS 是 3.3 V，Mega 的 TX 經 1.5 kΩ / 2.2 kΩ 分壓接 GPS 的 R。Mega、GPS、紅外線都由 Mega 的 USB 5 V 供電，約 0.3–0.4 A。
 - **GPS 天線離 USB 3 遠一點：** USB 3 的線和 hub 有寬頻雜訊，可能干擾 GPS（1575 MHz）。
 - AIPC（PN54）約有 6 個 USB：前面 2 個 10 Gbps Type-A 加 1 個 Type-C，後面 1 個 USB4、1 個 10 Gbps Type-A、1 個 USB 2.0（依型號），上面用掉 4 個。
 
@@ -1760,7 +1759,7 @@ six_leg_robot/
   - 在那之前訓練的 policy 都沒有這 0.77 kg（2026-11-26 以前的全部）。
 - 站姿：`stand.py`（test04）的站姿讓兩隻手的夾爪也撐在地上，手腕的 4310 被地面推離目標（12，2026-11-24）。真的站姿和 policy 的初始姿勢要不要讓手臂離地，還沒決定。
 - 6 個 USB2CAN 接在同一個 hub、每條 100 Hz 時，延遲和掉幀是否正常；各轉接器的序號是否都不同；USB2CAN 和 ToF（A010）是不是 full-speed 裝置，買到的兩個 hub 是不是 Multi-TT（`lsusb -t`、`lsusb -v`）。
-- MANGO X4 板（RP2350B）：韌體讀兩顆 GPS（NAV-PVT 5 Hz）和 Mega 的紅外線（100 Hz），標時間後送給 AIPC，實測 0 錯誤（`mango_x4_hub`、`gp2y0a02_ir`）。AIPC 端的 driver node（NavSatFix、Range）還沒寫；GPS 還沒在室外定位過；紅外線只接了一顆，還沒校正。
+- Arduino Mega（`mega_hub`）：韌體讀兩顆 GPS（NAV-PVT 5 Hz）和六顆紅外線（100 Hz），標時間後經 USB 送給 AIPC，實測 0 錯誤。AIPC 端的 driver node（NavSatFix、Range）還沒寫；GPS 還沒在室外定位過；紅外線還沒校正，A2、A3 有沒有對調還沒確認。
 - DM-J4310-2EC（24 V 版）：空載的轉速、摩擦、慣量都量了（12，2026-11-20），到 18 rad/s 都追得上；急加速和急停到 20.7 rad/s 時沒有跳過壓（12，2026-11-26）；持續的大扭矩（堵轉）還沒測。轉子慣量（I_BW 2000 下從指令看的 0.0025 kg·m²）已填進模型包（5.5）。它的 OV 是 32 V（手冊建議值），UV 讀到 15 V，手冊建議 20 V，還沒改。
 - DM-J10010 減速箱：靜摩擦 2.0–2.6 N·m，轉起來以後只剩約 1.0 N·m，0.5–7 rad/s 之間幾乎不隨轉速變（空載、24 V，12，2026-11-20）；48 V 時 9 rad/s 以下約 0.85–1.0 N·m，11 rad/s 起變大，15 rad/s 是 1.2–1.7 N·m（12，2026-11-26；11-18 另外兩顆是 1.7–2.2）。馬達模型的阻尼通道（5.2）表達得了「起動難、轉起來輕」嗎；裝上皮帶後，關節端的 kp 到馬達端要除以 (60/14)² ≈ 18.4，小誤差時出的力夠不夠推開這段靜摩擦。
 - DM 驅動器在加速時少給的扭矩（12，2026-11-24）：電流環沒補反電動勢，從指令看等於慣量是暫存器值的（1 + c / I_BW）倍；I_BW 改成 2000 後約 1.35 倍（5.6）。

@@ -254,6 +254,6 @@ dev 的 image 是機器人 image 加上 onnxruntime（`docker/dev/Dockerfile`）
 | YDLIDAR T-mini Plus ×2 | `hardware/sensors/ydlidar_tmini_plus` | 可用（還沒裝上機身） |
 | RealSense D455 ×2 | `hardware/sensors/realsense_d455` | 可用（還沒裝上機身） |
 | SEN0581 ToF ×4 | `hardware/sensors/sen0581_tof` | 可用（四顆，還沒裝上機身） |
-| GPS、紅外線、MANGO X4 集線板 | `hardware/…` | 空資料夾，README 寫了要做什麼 |
+| GPS ×2、紅外線 ×6（Arduino Mega 集線） | `hardware/sensors/mega_hub` | 開發中：韌體好了，AIPC 端的 driver 還沒寫 |
 
-感測器的接法（哪些直接接 AIPC、哪些經 hub、哪些經 MANGO X4 板）見 `docs/ARCHITECTURE.md` 10。
+感測器的接法（哪些直接接 AIPC、哪些經 hub、哪些經 Arduino Mega）見 `docs/ARCHITECTURE.md` 10。

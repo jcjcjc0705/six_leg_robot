@@ -2,7 +2,7 @@
 
 Yahboom CMP10A 十軸 IMU 的 ros2_control SensorInterface：`cmp10a_imu_hardware/Cmp10aImu`，WitMotion 協定，走模組自己的 USB 序列埠（`hw_transport::SerialPort`）。另有讀寫模組設定、校正用的視窗。
 
-機器人上一顆，夾在兩片板子中間，是 RL 觀測和狀態估測的輸入。它接感測器 hub，用自己的 USB（CP2102；裝了金屬殼也只能用 USB），不經過 MANGO X4 板，也不經過 CAN（ARCHITECTURE.md 10）。裝置名稱是 `/dev/six_leg/imu`，由 `robot_image/hardware/udev/usb_names.py` 命名；這顆 CP2102 的序號已用 `cp210x_serial.py` 改成 `IMU`，用序號認，插哪個孔都行。
+機器人上一顆，夾在兩片板子中間，是 RL 觀測和狀態估測的輸入。它接感測器 hub，用自己的 USB（CP2102；裝了金屬殼也只能用 USB），不經過 Arduino Mega，也不經過 CAN（ARCHITECTURE.md 10）。裝置名稱是 `/dev/six_leg/imu`，由 `robot_image/hardware/udev/usb_names.py` 命名；這顆 CP2102 的序號已用 `cp210x_serial.py` 改成 `IMU`，用序號認，插哪個孔都行。
 
 ## 參數
 

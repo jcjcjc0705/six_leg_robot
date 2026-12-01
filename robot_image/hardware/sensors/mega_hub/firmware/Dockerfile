@@ -1,4 +1,4 @@
-# Build and upload environment for the Arduino Mega's sketch: arduino-cli and the AVR core, at fixed
+# Build and upload environment for the Arduino Mega's sketch (mega_hub): arduino-cli and the AVR core, at fixed
 # versions, so nothing is installed on the host. firmware.sh builds and uses it.
 FROM ubuntu:24.04
 

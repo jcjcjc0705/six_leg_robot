@@ -2,6 +2,15 @@
   "host": "scream-ELM-PN54",
   "note": "written by usb_names.py in this folder; /dev/six_leg/<name> on this machine",
   "names": {
+    "arduino_mega": {
+      "by": "port",
+      "vid": "1a86",
+      "pid": "7523",
+      "serial": null,
+      "port": "5-2.7",
+      "product": "USB Serial",
+      "added": "2026-12-01"
+    },
     "can_arm_l": {
       "by": "serial",
       "vid": "2e88",
@@ -37,15 +46,6 @@
       "port": null,
       "product": "Silicon Labs CP2102 USB to UART Bridge Controller",
       "added": "2026-11-28"
-    },
-    "mango_board": {
-      "by": "serial",
-      "vid": "2e8a",
-      "pid": "0009",
-      "serial": "0127F971E5D2B736",
-      "port": null,
-      "product": "screamlab six_leg sensor hub",
-      "added": "2026-11-30"
     },
     "tof_down_left": {
       "by": "serial",
