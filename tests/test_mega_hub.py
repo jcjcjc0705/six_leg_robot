@@ -136,3 +136,33 @@ def test_link_sets_the_board_up_at_its_start_and_hands_out_the_data():
     assert 2 not in link.uarts and port.written.endswith(hub.uart_set(2, 0))
     link.write(1, bytes(300))                   # 256 a command
     assert port.written.endswith(hub.command(hub.CMD_UART_WRITE, 1, bytes(44)))
+
+
+def test_link_stops_with_a_reason_on_an_old_protocol_board():
+    """Firmware 0.2.0 (protocol 2) sends its IR as type 32 too, in another layout: no reading it as analog."""
+    version = packet(hub.VERSION, hub.BOARD, 0, 10, bytes([2]) + b'mega_hub 0.2.0')
+    old_ir = packet(hub.ANALOG, 2, 1, 2000, struct.pack('<B6H', 0, 430, 320, 50, 380, 30, 0))
+    link = hub.Link()
+    link._serial = FakePort([version + old_ir])
+    link._run()
+    assert link.wrong_protocol == 2 and 'protocol 2' in link.error and not link.analog
+
+
+def test_link_counts_a_packet_it_cannot_read_and_goes_on():
+    version = packet(hub.VERSION, hub.BOARD, 0, 10, bytes([3]) + b'mega_hub 0.3.0')
+    short = packet(hub.ANALOG, hub.ANALOG_SOURCE, 1, 2000, struct.pack('<BH', 0, 0b111) + b'\x01\x00')   # 3 pins, 1 value
+    good = packet(hub.ANALOG, hub.ANALOG_SOURCE, 2, 3000, analog_payload(0, {0: 1000}))
+    link = hub.Link()
+    link._serial = FakePort([version + short + good])
+    link._run()
+    assert link.bad_packets == 1 and link.analog[-1][1] == {0: 1.0} and link.error == 'unplugged'
+
+
+def test_link_stops_with_a_reason_when_a_listener_fails():
+    version = packet(hub.VERSION, hub.BOARD, 0, 10, bytes([3]) + b'mega_hub 0.3.0')
+    good = packet(hub.ANALOG, hub.ANALOG_SOURCE, 2, 3000, analog_payload(0, {0: 1000}))
+    link = hub.Link()
+    link.on_analog(lambda v, t_us, now: 1 / 0)
+    link._serial = FakePort([version + good])
+    link._run()
+    assert link.error.startswith('ZeroDivisionError')

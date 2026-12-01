@@ -17,7 +17,9 @@
   <exec_depend>damiao_hardware</exec_depend>
   <exec_depend>dm_usb2can</exec_depend>
   <exec_depend>forward_command_controller</exec_depend>
+  <exec_depend>gp2y0a02_ir</exec_depend>
   <exec_depend>joint_state_broadcaster</exec_depend>
+  <exec_depend>mega_hub</exec_depend>
   <exec_depend>mit_controller</exec_depend>
   <exec_depend>mit_msgs</exec_depend>
   <exec_depend>oid_wheel_hardware</exec_depend>
@@ -36,6 +38,7 @@
   <exec_depend>six_leg_description</exec_depend>
   <exec_depend>std_msgs</exec_depend>
   <exec_depend>std_srvs</exec_depend>
+  <exec_depend>ublox_max_m10s</exec_depend>
   <exec_depend>wheeltec_gripper_hardware</exec_depend>
   <exec_depend>xacro</exec_depend>
   <exec_depend>ydlidar_ros2_driver</exec_depend>

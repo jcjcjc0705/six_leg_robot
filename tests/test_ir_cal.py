@@ -22,9 +22,9 @@ def test_fit_recovers_the_curve():
         ir_cal.fit([(0.2, 1.0), (0.5, 1.0)])
 
 
-def test_the_repo_config_reads():
-    scales, exponents = ir_cal.read_config()
-    assert len(scales) == len(exponents) == 6
+def test_the_default_file_reads():
+    scales, exponents = ir_cal.as_many(ir_cal.read_config(), 5)
+    assert len(scales) == len(exponents) == 5
 
 
 

@@ -12,11 +12,11 @@ simulator's): its port and whether it is plugged in (from robot_description), it
 and the controllers that use it with theirs. Then the LiDARs, cameras, ToFs and the Arduino Mega, whose
 drivers are nodes, not ros2_control (each lidar_port, camera_port, tof_port or mega_port in this stack's
 namespace, driver_port.py: its state, and the rate of its scan, color image or depth image). The Mega is a
-row for the board (its port, and all its sensors' messages) and one for each sensor (gps_up, gps_down, ir:
-its own rate, a GPS's fix), like a limb's DM motors and its gripper on one adapter: one driver, one port, so
-r and a act on all four. Below, the named ports (/dev/six_leg/*) this stack doesn't use. A stack of LiDARs
-and cameras alone has no controller_manager (its robot_description has no ros2_control block): only their
-rows.
+row for the board (its port, and all its sensors' messages) and one for each sensor wired to it, as many as
+config/mega_hub.yaml has (its own rate, a GPS's fix), like a limb's DM motors and its gripper on one adapter:
+one driver, one port, so r and a act on them all. Below, the named ports (/dev/six_leg/*) this stack doesn't
+use. A stack of LiDARs and cameras alone has no controller_manager (its robot_description has no ros2_control
+block): only their rows.
 
 Keys:
   up/down  select a device
@@ -68,11 +68,37 @@ from std_srvs.srv import Empty, Trigger
 DRIVERS = {'lidar_port': ('LiDAR', 'scan', LaserScan), 'camera_port': ('camera', 'color/camera_info', CameraInfo),
            'tof_port': ('ToF', 'depth/camera_info', CameraInfo),
            'mega_port': ('board', None, None)}     # its rate: its sensors' together
-# a board's sensor rows: (name, kind, topic ({own}: the stack's namespace, {ns}: the driver's), type, what)
-MEGA_SENSORS = [('gps_up', 'GPS', '{own}/gps_up/fix', NavSatFix, 'fix'),
-                ('gps_down', 'GPS', '{own}/gps_down/fix', NavSatFix, 'fix'),
-                ('ir', 'IR x6', '{ns}/ir/voltages', Float32MultiArray, 'readings')]
-ON_BOARD = ('board', 'GPS', 'IR x6')     # rows of a board's driver: one driver, one port
+MEGA_CONFIG = 'mega_hub.yaml'       # in this package's config/: what is wired to the Mega
+
+
+def mega_sensors(path=None):
+    """The Mega's sensor rows, as many as config/mega_hub.yaml's devices: (name, kind, topic ({own}: the stack's
+    namespace, {ns}: the driver's), its type, what it counts); a plugin this doesn't know: a row without a rate."""
+    import yaml
+    if path is None:
+        try:
+            from ament_index_python.packages import get_package_share_directory
+            path = os.path.join(get_package_share_directory('six_leg_bringup'), 'config', MEGA_CONFIG)
+        except Exception:       # noqa: BLE001: not installed: beside this file in the repo
+            path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'config', MEGA_CONFIG)
+    try:
+        with open(path) as f:
+            params = yaml.safe_load(f)['/**']['ros__parameters']
+    except (OSError, KeyError, TypeError, yaml.YAMLError):
+        return []
+    rows = []
+    for name in params.get('devices') or []:
+        device = params.get(name) or {}
+        plugin = os.path.basename(str(device.get('plugin', '')))
+        if plugin == 'hub_gps.py':
+            topic = device.get('topic', f'{name}/fix')
+            rows.append((name, 'GPS', topic if topic.startswith('/') else '{own}/' + topic, NavSatFix, 'fix'))
+        elif plugin == 'hub_ir.py':
+            rows.append((name, f'IR x{len(device.get("analog") or [])}', '{ns}/' + name + '/voltages',
+                         Float32MultiArray, 'readings'))
+        else:
+            rows.append((name, plugin.removesuffix('.py') or 'sensor', None, None, ''))
+    return rows
 STATE_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 KINDS = [('damiao', 'DM motors'), ('oid_wheel', 'wheel'), ('wheeltec_gripper', 'gripper'),
          ('cmp10a', 'IMU'), ('IsaacSimImu', 'Isaac IMU'), ('isaac_sim', 'Isaac'), ('mock', 'mock')]
@@ -120,6 +146,7 @@ class DeviceTui(Node):
         self.ports = {}
         self.has_cm = None           # from robot_description: whether it has a ros2_control block
         self.drivers = {}            # LiDAR or camera name -> {'ns', 'kind', 'node', 'times', 'subs', 'state', 'alive'}
+        self.mega_sensors = mega_sensors()      # the Mega's sensor rows, from config/mega_hub.yaml
         self.components, self.controllers = [], []
         self.updated = 0.0
         self.selected = 0
@@ -172,7 +199,8 @@ class DeviceTui(Node):
                 kind, topic, msg_type = DRIVERS[node]
                 rows = [(name, kind, f'{ns}/{topic}' if topic else None, msg_type, kind)]
                 if node == 'mega_port':                 # and a row for each of its sensors
-                    rows += [(row, k, t.format(own=own, ns=ns), mt, what) for row, k, t, mt, what in MEGA_SENSORS]
+                    rows += [(row, k, t.format(own=own, ns=ns) if t else None, mt, what)
+                             for row, k, t, mt, what in self.mega_sensors]
                 for row, k, path, mt, what in rows:
                     if row in self.drivers:
                         continue
@@ -197,10 +225,15 @@ class DeviceTui(Node):
 
     def driver_names(self):
         """The driver rows in the order shown: LiDARs, cameras, ToFs, each board and its sensors (self.lock held)."""
-        order = {'LiDAR': 0, 'camera': 1, 'ToF': 2, 'board': 3, 'GPS': 3, 'IR x6': 3}
-        rows = [n for n, _, _, _, _ in MEGA_SENSORS]
-        return sorted(self.drivers, key=lambda n: (order.get(self.drivers[n]['kind'], 4), self.drivers[n]['board'],
+        order = {'LiDAR': 0, 'camera': 1, 'ToF': 2}
+        rows = [n for n, _, _, _, _ in self.mega_sensors]
+        return sorted(self.drivers, key=lambda n: (order.get(self.drivers[n]['kind'], 3), self.drivers[n]['board'],
                                                    rows.index(n) + 1 if n in rows else 0, n))
+
+    def board_row(self, name):
+        """A board or one of its sensors (one driver, one port), not a device of its own."""
+        d = self.drivers[name]
+        return d['kind'] == 'board' or d['board'] != name
 
     def rate(self, name):
         if self.drivers[name]['kind'] == 'board':           # all its sensors' messages
@@ -229,7 +262,7 @@ class DeviceTui(Node):
         if d['kind'] == 'camera':
             return f'{name}: ' + ('driver started, images in a few s' if take else
                                   'driver stopped: realsense-viewer can open it now (a starts it again)')
-        if d['kind'] in ON_BOARD:
+        if self.board_row(name):
             rows = ', '.join(self.on_board(name))
             return f'{d["board"]} ({rows}): ' + (
                 'driver started; the board restarts, data in about 2 s' if take else
@@ -346,8 +379,9 @@ class DeviceTui(Node):
             name = lidars[self.selected - len(comps)]
             held = self.drivers[name]['state'] == 'running'
             kind = self.drivers[name]['kind']
-            camera = kind in ('camera', 'ToF') + ON_BOARD         # no scan to start or stop
-            if ch == ord('r') and kind in ON_BOARD:
+            on_board = self.board_row(name)
+            camera = kind in ('camera', 'ToF') or on_board        # no scan to start or stop
+            if ch == ord('r') and on_board:
                 rows = self.on_board(name)
                 board = self.drivers[name]['board']
                 question = f'Release {board}\'s port? It stops {", ".join(rows)} (one board, one driver). y/N'
@@ -360,7 +394,7 @@ class DeviceTui(Node):
                                 lambda: self.driver_port(name, True))
             elif ch == ord('d') and not held:
                 self.message = f'{name}: its driver is {self.drivers[name]["state"]}, nothing to stop'
-            elif camera and kind in ON_BOARD and ch == ord('d'):
+            elif on_board and ch == ord('d'):
                 self.message = (f'{name}: on {self.drivers[name]["board"]}, whose sensors stop only together: r stops '
                                 f'{", ".join(self.on_board(name))}')
             elif camera:
@@ -429,8 +463,10 @@ class DeviceTui(Node):
                 where = f'{port} {"ok" if os.path.exists(port) else "MISSING"}'
                 running = 'streaming' if rate > 1.0 else 'waiting'
                 what = 'depth' if d['kind'] == 'ToF' else 'messages'
-            elif d['kind'] in ON_BOARD:                 # a sensor on a board: its rate, the board's driver
+            elif self.board_row(name):                  # a sensor on a board: its rate, the board's driver
                 where, running, what = f'on {d["board"]}', ('streaming' if rate > 1.0 else 'waiting'), d['what']
+                if d['subs'] and len(d['subs']) == 1:   # no topic to count: what its driver does
+                    running, what = 'on the board', ''
                 if d['kind'] == 'GPS' and d['last'] is not None:
                     what = 'fix' if d['last'].status.status >= 0 else 'no fix'
             else:

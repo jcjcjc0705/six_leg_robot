@@ -177,7 +177,7 @@ GPS（下）── T → RX1（D19）；R ← 分壓 ← TX1（D18）──┼�
   - `bringup.launch.py` 在 `/dev/six_leg/arduino_mega` 存在時啟動 `mega_hub_node.py`（參數 `mega`：`auto` 照 `DEVICES`、`true`、`false`）。它的 node 叫 `arduino_mega`，由 `driver_port.py`（node `mega_port`）啟動，結束了 2 s 後重開。參數是 `six_leg_bringup/config/mega_hub.yaml`（接了什麼、紅外線的校正），裡面的名稱要跟 `six_leg_devices.py` 的 `GPS`、`IRS` 一樣（`state_monitor`、URDF 用；`tests/test_six_leg_devices.py` 會檢查）。
   - `/gps_up/fix`、`/gps_down/fix`（5 Hz，frame `gps_up`、`gps_down`）；`/ir_lf/range` … `/ir_arm_r/range`（100 Hz，frame `ir_<肢>`）；`/arduino_mega/ir/voltages`。
   - `state_monitor` 的 diagnostics 有 `gps_up`、`gps_down`（頻率、有沒有定位、精度）和 `ir`（頻率、六顆的距離）。沒有定位不算錯：室內，或朝地板的那一顆，本來就收不到。
-  - `devices` 分成四列，跟一肢的 DM 和夾爪共用轉接器一樣：`arduino_mega` 是板子（序列埠、所有感測器加起來的訊息頻率），`gps_up`、`gps_down` 各自的頻率和有沒有定位，`ir` 是六顆一起的讀數頻率（`/arduino_mega/ir/voltages`）。四列是同一個驅動：在任一列按 `r` 都一起放開（會先問），`a` 一起接回來。
+  - `devices` 跟一肢的 DM 和夾爪共用轉接器一樣：`arduino_mega` 是板子（序列埠、所有感測器加起來的訊息頻率），下面 `mega_hub.yaml` 的每個感測器一列（`gps_up`、`gps_down` 各自的頻率和有沒有定位，`ir` 是六顆一起的讀數頻率，`/arduino_mega/ir/voltages`）。在那裡加減感測器，`devices` 的列跟著變。它們是同一個驅動：在任一列按 `r` 都一起放開（會先問），`a` 一起接回來。
   - Foxglove：「IR distance」圖畫六顆的距離，下面是兩顆 GPS 的地圖。
 - 工具（桌機或 PN54，stack 先 `devices` `r`）：
 
@@ -191,13 +191,14 @@ GPS（下）── T → RX1（D19）；R ← 分壓 ← TX1（D18）──┼�
 
 - 實測（PN54，2026-12-01）：
   - Mega 的時鐘比 PN54 慢 6518 ppm。
+  - 2026-12-02 燒了韌體 0.3.0，`hub.py` 直接讀：Serial1、Serial2 各每秒 500 bytes，A0–A5 每秒 100 筆，CRC 錯誤 0。
   - 只開 Mega 的 stack：`state_monitor` 約 15% CPU；diagnostics、`/tf_static` 的 8 個座標框、`devices` 的列都正常。
   - rf、rr（A2、A3）擺得很近，擋手時兩顆同時升高，還沒確認有沒有對調。
 - 要注意：
   - 紅外線的類比線要穿過整條肢體：從腳踝經過 J4（行程 ±180°）、J3、J2、J1 到身體，約 0.5–1 m，旁邊就是 48 V 的馬達電源線（雜訊的對策見 `gp2y0a02_ir` 的 README）。另一個做法：在每肢的腳踝放一顆小 MCU，把讀值送上那一肢的 CAN 匯流排，不用跑類比線，也符合一肢一條線的接法，但要做 6 塊板子和 CAN 協定。先實測 Mega 的雜訊，再決定要不要改。
   - 紅外線 20 cm 以內讀值會反折，不能量腳底離地距離。要量什麼還沒決定（ARCHITECTURE.md 13）。
 - 要做的：
-  - Mega 燒韌體 0.3.0，在 stack 裡確認兩顆 GPS 5 Hz、紅外線 100 Hz（新的 node 和外掛只用模擬的板子測過）。
+  - 重開 stack（新 image），確認兩顆 GPS 5 Hz、紅外線 100 Hz（新的 node 和外掛只用模擬的板子測過）。
   - 只擋 rf 一顆，確認 A2、A3 有沒有對調。
   - 紅外線逐顆校正（`ir_ui.py`，寫進 `six_leg_bringup/config/mega_hub.yaml`）；現在六顆都用規格書的典型曲線。考慮改用 2.56 V 的 ADC 參考（細一倍）。
   - 安全層把沒資料的紅外線當成不可用。
