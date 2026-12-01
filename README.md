@@ -61,6 +61,7 @@ docker/scripts/robot.sh build      # 建 six_leg_robot:local（約 20 s，meshes
   - `a` 啟動：設備變 active，再啟動它的 controller；同一個轉接器上沒在跑的設備也一起接回來。起不來的設備修好後用這個重試。
   - `d` 停止：只停這一個，先停它的 controller，再把設備變 inactive，序列埠還佔著。
   - `r` 放開序列埠：給 `dm_tui.py`、`oid_tui.py`、`gripper_tui.py`、`cmp10a_ui.py`、`tmini_ui.py` 這些直接跟設備通訊的工具用，用完按 `a` 接回來。相機是停掉它的驅動，給 `realsense-viewer` 或 `rs-*` 工具用；ToF 是停掉驅動、放開序列埠，給 `a010.py`、`a010_ui.py` 用；Mega 一樣，給 `mega_ui.py`、`gps_ui.py`、`ir_ui.py`、`hub.py` 用。一肢的 DM 和它的輪子或夾爪共用一個 USB2CAN（`hw_transport` 讓同一個 port 只開一次，最後一個放開才關），所以 `r` 會一起放開那個轉接器上的所有設備，確認時會列出來。
+  - Mega 也是這樣分成四列：`arduino_mega`（板子：序列埠、所有感測器加起來的訊息頻率）、`gps_up`、`gps_down`（各自的頻率、有沒有定位）、`ir`（六顆一起的讀數頻率）。它們共用一個驅動、一個序列埠：在哪一列按 `r` 都是四列一起放開（會先問），`a` 一起接回來，`d` 不能只停一個感測器。
   - DM 和夾爪是兩個設備（各自的 plugin、各自的 controller），只是共用轉接器：停掉 DM 只是讓馬達失能，夾爪照常；夾爪起不來也不會拖垮那一肢的 DM。
   - DM 會因此使能或失能時先問；有 DM 在 active 時啟動別的設備也會先問：設備啟動的那段時間 controller_manager 的迴圈會停（IMU 約 15 ms，不回應的夾爪約 110 ms，DM 更久），active 的 DM 超過 1 s 沒回授就會報錯、失能。
   - 在主機上，`docker/scripts/robot.sh devices` 做一樣的事；stack 沒在跑時，它印出這台電腦現在有哪些設備、stack 會用哪些。

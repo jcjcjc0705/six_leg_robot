@@ -117,7 +117,7 @@ python3 tools/hub.py --monver       # 透過 Mega 問兩顆 GPS 的版本（收�
 python3 tools/hub.py --ir           # 即時看六路紅外線的電壓，Ctrl-C 結束
 ```
 
-`hub.py` 和三個 UI 都獨佔打開序列埠。stack 在跑時，要先在 `devices` 選 `arduino_mega` 按 `r` 放開，用完按 `a`。連線會讓 Mega 重開，約 2 s 後才有資料。
+`hub.py` 和三個 UI 都獨佔打開序列埠。stack 在跑時，要先在 `devices` 選 `arduino_mega`（或它的 GPS、紅外線任一列）按 `r` 放開，用完按 `a`。連線會讓 Mega 重開，約 2 s 後才有資料。
 
 ## ROS 2（`scripts/mega_hub_node.py`）
 
@@ -138,7 +138,7 @@ python3 tools/hub.py --ir           # 即時看六路紅外線的電壓，Ctrl-C
 - **警告**：Mega 每秒回報的計數（壞幀、輸入緩衝滿）有增加時，會記一行警告。
 - **換算參數**（`config/mega_hub.yaml`）：還沒逐顆校正，先用規格書的典型曲線（20 cm 2.5 V、150 cm 約 0.45 V）。實測一顆時，20 cm 2.4 V、50 cm 1.3 V，用這條曲線換算出來是 22 cm、44 cm。
 - **診斷**：`state_monitor` 的 diagnostics 有 `gps_up`、`gps_down`（頻率、有沒有定位、精度）和 `ir`（頻率、六顆的距離）。沒有定位不算錯：室內，或朝地板的那一顆，本來就收不到。
-- **`devices`**：列出 `arduino_mega`，數的是紅外線的電壓頻率。
+- **`devices`**：分成四列，跟一肢的 DM 和夾爪共用轉接器一樣。`arduino_mega` 是板子（序列埠、所有感測器加起來的訊息頻率），`gps_up`、`gps_down` 各自的頻率和有沒有定位，`ir` 是六顆一起的讀數頻率（`/arduino_mega/ir_voltages`）。四列是同一個驅動：在任一列按 `r` 都一起放開（會先問），`a` 一起接回來。
 - **Foxglove**：「IR distance」圖畫六顆的距離。
 - **座標框**：GPS 和紅外線的座標框在 `six_leg_bringup/urdf/six_leg.urdf.xacro`（`gps_<up|down>_xyz`、`ir_<肢>_xyz`），位置都是暫定的，裝上去量好再改。
 

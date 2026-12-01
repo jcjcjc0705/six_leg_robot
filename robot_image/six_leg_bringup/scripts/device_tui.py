@@ -11,9 +11,12 @@ One row per ros2_control hardware component (a limb's DM motors, its wheel or gr
 simulator's): its port and whether it is plugged in (from robot_description), its lifecycle state,
 and the controllers that use it with theirs. Then the LiDARs, cameras, ToFs and the Arduino Mega, whose
 drivers are nodes, not ros2_control (each lidar_port, camera_port, tof_port or mega_port in this stack's
-namespace, driver_port.py: its state, and the rate of its scan, color image, depth image or IR). Below, the named ports (/dev/six_leg/*) this stack doesn't
-use. A stack of LiDARs and cameras alone has no controller_manager (its robot_description has no
-ros2_control block): only their rows.
+namespace, driver_port.py: its state, and the rate of its scan, color image or depth image). The Mega is a
+row for the board (its port, and all its sensors' messages) and one for each sensor (gps_up, gps_down, ir:
+its own rate, a GPS's fix), like a limb's DM motors and its gripper on one adapter: one driver, one port, so
+r and a act on all four. Below, the named ports (/dev/six_leg/*) this stack doesn't use. A stack of LiDARs
+and cameras alone has no controller_manager (its robot_description has no ros2_control block): only their
+rows.
 
 Keys:
   up/down  select a device
@@ -29,7 +32,8 @@ Keys:
   the driver; d stops the scan (stop_scan: the motor stops too, the port stays held); r stops the
   driver and lets go of the port, for tmini_ui.py.
   On a camera, ToF or the Mega: r stops its driver, so realsense-viewer, rs-* tools, a010.py,
-  a010_ui.py, mega_ui.py, gps_ui.py, ir_ui.py or hub.py can open it; a starts it again.
+  a010_ui.py, mega_ui.py, gps_ui.py, ir_ui.py or hub.py can open it; a starts it again. On the Mega
+  or one of its sensors, r and a take the board and all its sensors (r asks first).
   q        quit
 Starting a DM limb enables its motors (zero gains until a controller commands); stopping or
 releasing it disables them, so a loaded joint drops: both ask first. Starting any device while a DM
@@ -56,14 +60,19 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rclpy.signals import SignalHandlerOptions
 from rclpy.utilities import remove_ros_args
-from sensor_msgs.msg import CameraInfo, LaserScan
+from sensor_msgs.msg import CameraInfo, LaserScan, NavSatFix
 from std_msgs.msg import Float32MultiArray, String
 from std_srvs.srv import Empty, Trigger
 
 # driver_port.py's node names -> the kind of device, the topic to count, its type
 DRIVERS = {'lidar_port': ('LiDAR', 'scan', LaserScan), 'camera_port': ('camera', 'color/camera_info', CameraInfo),
            'tof_port': ('ToF', 'depth/camera_info', CameraInfo),
-           'mega_port': ('Mega', 'ir_voltages', Float32MultiArray)}
+           'mega_port': ('board', None, None)}     # its rate: its sensors' together
+# a board's sensor rows: (name, kind, topic ({own}: the stack's namespace, {ns}: the driver's), type, what)
+MEGA_SENSORS = [('gps_up', 'GPS', '{own}/gps_up/fix', NavSatFix, 'fix'),
+                ('gps_down', 'GPS', '{own}/gps_down/fix', NavSatFix, 'fix'),
+                ('ir', 'IR x6', '{ns}/ir_voltages', Float32MultiArray, 'readings')]
+ON_BOARD = ('board', 'GPS', 'IR x6')     # rows of a board's driver: one driver, one port
 STATE_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 KINDS = [('damiao', 'DM motors'), ('oid_wheel', 'wheel'), ('wheeltec_gripper', 'gripper'),
          ('cmp10a', 'IMU'), ('IsaacSimImu', 'Isaac IMU'), ('isaac_sim', 'Isaac'), ('mock', 'mock')]
@@ -160,30 +169,42 @@ class DeviceTui(Node):
                  if node in DRIVERS and ns.rsplit('/', 1)[0] == own}
         with self.lock:
             for name, (ns, node) in found.items():
-                if name not in self.drivers:
-                    kind, topic, msg_type = DRIVERS[node]
+                kind, topic, msg_type = DRIVERS[node]
+                rows = [(name, kind, f'{ns}/{topic}' if topic else None, msg_type, kind)]
+                if node == 'mega_port':                 # and a row for each of its sensors
+                    rows += [(row, k, t.format(own=own, ns=ns), mt, what) for row, k, t, mt, what in MEGA_SENSORS]
+                for row, k, path, mt, what in rows:
+                    if row in self.drivers:
+                        continue
                     times = collections.deque(maxlen=200)
-                    entry = {'ns': ns, 'kind': kind, 'node': node, 'times': times, 'state': '?'}
-                    entry['subs'] = [
-                        self.create_subscription(msg_type, f'{ns}/{topic}',
-                                                 lambda _m, t=times: t.append(time.monotonic()),
-                                                 qos_profile_sensor_data),
+                    entry = {'ns': ns, 'kind': k, 'node': node, 'times': times, 'state': '?', 'board': name,
+                             'what': what, 'last': None}
+
+                    def on_msg(m, d=entry):
+                        d['times'].append(time.monotonic())
+                        d['last'] = m
+                    entry['subs'] = ([self.create_subscription(mt, path, on_msg, qos_profile_sensor_data)]
+                                     if path else []) + [
                         self.create_subscription(String, f'{ns}/{node}/state',
                                                  lambda m, d=entry: d.update(state=m.data), STATE_QOS)]
-                    self.drivers[name] = entry
+                    self.drivers[row] = entry
             for name, entry in self.drivers.items():
-                entry['alive'] = name in found
+                entry['alive'] = entry['board'] in found
             self.components = sorted(hw, key=lambda c: (kind_of(c.plugin_name) == 'IMU', c.name))
             self.controllers = list(ctrl)
             self.updated = time.monotonic()
             self.selected = min(self.selected, max(0, len(self.components) + len(self.drivers) - 1))
 
     def driver_names(self):
-        """The LiDAR and camera rows, in the order shown: LiDARs, then cameras (with self.lock held)."""
-        order = {'LiDAR': 0, 'camera': 1, 'ToF': 2, 'Mega': 3}
-        return sorted(self.drivers, key=lambda n: (order.get(self.drivers[n]['kind'], 4), n))
+        """The driver rows in the order shown: LiDARs, cameras, ToFs, each board and its sensors (self.lock held)."""
+        order = {'LiDAR': 0, 'camera': 1, 'ToF': 2, 'board': 3, 'GPS': 3, 'IR x6': 3}
+        rows = [n for n, _, _, _, _ in MEGA_SENSORS]
+        return sorted(self.drivers, key=lambda n: (order.get(self.drivers[n]['kind'], 4), self.drivers[n]['board'],
+                                                   rows.index(n) + 1 if n in rows else 0, n))
 
     def rate(self, name):
+        if self.drivers[name]['kind'] == 'board':           # all its sensors' messages
+            return sum(self.rate(n) for n in self.on_board(name) if n != name)
         now = time.monotonic()
         return sum(1 for t in self.drivers[name]['times'] if t > now - 2.0) / 2.0
 
@@ -208,15 +229,23 @@ class DeviceTui(Node):
         if d['kind'] == 'camera':
             return f'{name}: ' + ('driver started, images in a few s' if take else
                                   'driver stopped: realsense-viewer can open it now (a starts it again)')
-        if d['kind'] == 'Mega':
-            return f'{name}: ' + ('driver started; the Mega restarts, data in about 2 s' if take else
-                                  'driver stopped, port free: mega_ui.py, gps_ui.py, ir_ui.py or hub.py can open it '
-                                  'now (a starts it again)')
+        if d['kind'] in ON_BOARD:
+            rows = ', '.join(self.on_board(name))
+            return f'{d["board"]} ({rows}): ' + (
+                'driver started; the board restarts, data in about 2 s' if take else
+                'driver stopped, port free: mega_ui.py, gps_ui.py, ir_ui.py or hub.py can open it now '
+                '(a starts it again)')
         if d['kind'] == 'ToF':
             return f'{name}: ' + ('driver started, frames in 1-2 s' if take else
                                   'driver stopped, port free: a010_ui.py can open it now (a starts it again)')
         return f'{name}: ' + ('driver started, scanning in about 2 s' if take else
                               'port released: tmini_ui.py can open it now (a takes it back)')
+
+    def on_board(self, name):
+        """The rows that share name's board driver, in the order shown (takes self.lock)."""
+        with self.lock:
+            board = self.drivers[name]['board']
+            return [n for n in self.driver_names() if self.drivers[n]['board'] == board]
 
     def set_state(self, name, label):
         req = SetHardwareComponentState.Request(name=name)
@@ -316,13 +345,24 @@ class DeviceTui(Node):
         if self.selected >= len(comps):
             name = lidars[self.selected - len(comps)]
             held = self.drivers[name]['state'] == 'running'
-            camera = self.drivers[name]['kind'] in ('camera', 'ToF', 'Mega')      # no scan to start or stop
-            if ch == ord('r'):
+            kind = self.drivers[name]['kind']
+            camera = kind in ('camera', 'ToF') + ON_BOARD         # no scan to start or stop
+            if ch == ord('r') and kind in ON_BOARD:
+                rows = self.on_board(name)
+                board = self.drivers[name]['board']
+                question = f'Release {board}\'s port? It stops {", ".join(rows)} (one board, one driver). y/N'
+                self.pending = (question, f'releasing {board}', lambda: self.driver_port(name, False))
+                self.message = question
+            elif ch == ord('r'):
                 self.run_action(f"releasing {name}", lambda: self.driver_port(name, False))
             elif ch == ord('a') and not held:
-                self.run_action(f"starting {name}'s driver", lambda: self.driver_port(name, True))
+                self.run_action(f"starting {self.drivers[name]['board']}'s driver",
+                                lambda: self.driver_port(name, True))
             elif ch == ord('d') and not held:
                 self.message = f'{name}: its driver is {self.drivers[name]["state"]}, nothing to stop'
+            elif camera and kind in ON_BOARD and ch == ord('d'):
+                self.message = (f'{name}: on {self.drivers[name]["board"]}, whose sensors stop only together: r stops '
+                                f'{", ".join(self.on_board(name))}')
             elif camera:
                 self.message = (f'{name}: running; r stops its driver' if ch == ord('d') else
                                 f'{name}: its driver is running already')
@@ -383,11 +423,16 @@ class DeviceTui(Node):
             rate = self.rate(name)
             if d['kind'] == 'camera':
                 where, running, what = 'D455 (USB)', ('streaming' if rate > 1.0 else 'waiting'), 'color'
-            elif d['kind'] in ('ToF', 'Mega'):
+            elif d['kind'] in ('ToF', 'board'):
                 port = f'/dev/six_leg/{name}'
                 used.add(os.path.realpath(port))
                 where = f'{port} {"ok" if os.path.exists(port) else "MISSING"}'
-                running, what = ('streaming' if rate > 1.0 else 'waiting'), 'depth' if d['kind'] == 'ToF' else 'IR'
+                running = 'streaming' if rate > 1.0 else 'waiting'
+                what = 'depth' if d['kind'] == 'ToF' else 'messages'
+            elif d['kind'] in ON_BOARD:                 # a sensor on a board: its rate, the board's driver
+                where, running, what = f'on {d["board"]}', ('streaming' if rate > 1.0 else 'waiting'), d['what']
+                if d['kind'] == 'GPS' and d['last'] is not None:
+                    what = 'fix' if d['last'].status.status >= 0 else 'no fix'
             else:
                 port = f'/dev/six_leg/{name}'
                 used.add(os.path.realpath(port))
