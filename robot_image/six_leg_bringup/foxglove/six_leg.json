@@ -252,6 +252,18 @@
       "imageMode": {
         "imageTopic": "/tof_down_right/depth/colored"
       }
+    },
+    "map!gps": {
+      "foxglovePanelTitle": "GPS: gps_up (red), gps_down (blue)",
+      "layer": "map",
+      "customTileUrl": "",
+      "zoomLevel": 18,
+      "disabledTopics": [],
+      "followTopic": "/gps_up/fix",
+      "topicColors": {
+        "/gps_up/fix": "#e6194b",
+        "/gps_down/fix": "#4363d8"
+      }
     }
   },
   "globalVariables": {},
@@ -312,7 +324,12 @@
           },
           "splitPercentage": 50
         },
-        "second": "Plot!ir",
+        "second": {
+          "direction": "column",
+          "first": "Plot!ir",
+          "second": "map!gps",
+          "splitPercentage": 50
+        },
         "splitPercentage": 50
       },
       "splitPercentage": 50

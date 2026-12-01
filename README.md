@@ -217,8 +217,9 @@ stack 啟動時一起開 rosbridge（base image 的 `rosbridge_suite`），Foxgl
    - 連別台電腦用 Foxglove 桌面版：網頁版是 https，瀏覽器不讓它連別台電腦的 `ws://`。
 2. 匯入版面 `robot_image/six_leg_bringup/foxglove/six_leg.json`（Layouts → Import）：
    - 左邊（一半寬）：上面是兩顆 LiDAR 的掃描（3D 面板，以 `base_link` 為準），下面是兩台相機的彩色影像（壓縮的；原始影像太大，走 Wi-Fi 會塞住）。
-   - 中間（四分之一寬）：上面約四成是 IMU 的角速度、加速度、roll/pitch/yaw 曲線；下面是每顆馬達、IMU、LiDAR 和相機的狀態（`/diagnostics`，由 `state_monitor` 每 0.5 s 整理一次）。故障碼不是 0、溫度到 60 °C 是紅色，50 °C 是黃色，0.5 s 沒更新是灰色。點一項，它的全部數值出現在最下面。
-   - 右邊（四分之一寬）：上面是四顆 ToF 的彩色深度（近的紅、遠的藍；上排 `tof_up_left`、`tof_up_right`，下排 `tof_down_left`、`tof_down_right`）；下面留給紅外線測距（GP2Y0A02 ×6），接上之後再設定。
+   - 中間（四分之一寬）：上面約四成是 IMU 的角速度、加速度、roll/pitch/yaw 曲線；下面是每顆馬達和每個感測器的狀態（`/diagnostics`，由 `state_monitor` 每 0.5 s 整理一次；GPS 有沒有定位、紅外線的距離也在這裡）。故障碼不是 0、溫度到 60 °C 是紅色，50 °C 是黃色，0.5 s 沒更新是灰色。點一項，它的全部數值出現在最下面。
+   - 右邊（四分之一寬）：上面是四顆 ToF 的彩色深度（近的紅、遠的藍；上排 `tof_up_left`、`tof_up_right`，下排 `tof_down_left`、`tof_down_right`）。
+   - 右下：上面是六顆紅外線的距離（`/ir_<肢>/range`，前面 1.5 m 內沒東西時是 +inf，不畫線）；下面是兩顆 GPS 的地圖（`/gps_up/fix` 紅、`/gps_down/fix` 藍，跟著 `gps_up`）。沒有定位時地圖上沒有點；地圖底圖要開 Foxglove 的那台電腦能上網。
    - 模擬那份的 topic 是 `/sim/diagnostics`、`/sim/imu`，在面板設定裡換。
 
 - 不要在 Foxglove 開相機的原始影像（`.../image_raw`、`.../image_rect_raw`）：每張 1.2 MB、每秒 30 張，rosbridge 轉不過去，會一直報「Unable to serialize message」，還會拖慢 IMU 這些其他的資料。用 `.../compressed`。
